@@ -24,7 +24,7 @@ vercel dev                    # open the printed URL
 5. اگر لیست مدل‌ها خالی بود: Settings → API Configuration وضعیت و پیام خطا را نشان می‌دهد.
 
 ## ساختار / Structure
-- `api/chat.ts` — streaming proxy, validation, error handling · `api/models.ts` — loads models from the provider (nothing hardcoded)
+- `api/chat.js` — streaming proxy, validation, error handling · `api/models.js` — loads models from the provider (nothing hardcoded)
 - `src/` — UI: Chat, Agent, History, Models, Prompts, Settings, Role, About
 - `public/` — favicon.svg, PNG icons, `lottie/` (your TGS pack converted to Lottie JSON, recolored mint)
 
