@@ -38,7 +38,7 @@ interface Ctx {
   page: Page; go: (p: Page) => void; newChat: () => void
   draft: string; setDraft: (t: string) => void
   prompts: SavedPrompt[]; setPrompts: Dispatch<SetStateAction<SavedPrompt[]>>
-  models: ModelInfo[]; modelStatus: 'loading' | 'ready' | 'error'; modelError: string; reloadModels: () => void
+  models: ModelInfo[]; addModel: (id: string) => void; removeModel: (id: string) => void; modelStatus: 'loading' | 'ready' | 'error'; modelError: string; reloadModels: () => void
   sidebarCollapsed: boolean; setSidebarCollapsed: (b: boolean) => void; drawer: boolean; setDrawer: (b: boolean) => void
 }
 const C = createContext<Ctx>(null as unknown as Ctx)
@@ -51,7 +51,8 @@ export function Provider({ children }: { children: ReactNode }) {
   const [activeId, setActiveId] = useState<string | null>(null)
   const [page, setPage] = useState<Page>('chat')
   const [draft, setDraft] = useState('')
-  const [models, setModels] = useState<ModelInfo[]>([])
+  const [serverModels, setServerModels] = useState<ModelInfo[]>([])
+  const [custom, setCustom] = useLS<string[]>('neo.customModels', [])
   const [modelStatus, setModelStatus] = useState<Ctx['modelStatus']>('loading')
   const [modelError, setModelError] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useLS('neo.collapsed', false)
@@ -63,9 +64,9 @@ export function Provider({ children }: { children: ReactNode }) {
   const reloadModels = useCallback(() => {
     setModelStatus('loading'); setModelError('')
     fetchModels().then((m) => {
-      setModels(m); setModelStatus('ready')
-      setS((o) => (!o.model || !m.some((x) => x.id === o.model) ? { ...o, model: m[0]?.id ?? '' } : o))
-    }).catch((e: Error) => { setModels([]); setModelStatus('error'); setModelError(e.message) })
+      setServerModels(m); setModelStatus('ready')
+      setS((o) => (!o.model ? { ...o, model: m[0]?.id ?? '' } : o))
+    }).catch((e: Error) => { setServerModels([]); setModelStatus('error'); setModelError(e.message) })
   }, [setS])
   useEffect(reloadModels, [reloadModels])
 
@@ -79,6 +80,12 @@ export function Provider({ children }: { children: ReactNode }) {
     }
   }, [s.lang, s.theme, s.accent])
 
+  const models = useMemo<ModelInfo[]>(() => [...serverModels, ...custom.filter((id) => !serverModels.some((m) => m.id === id)).map((id) => ({ id, name: id, provider: 'manual', manual: true }))], [serverModels, custom])
+  const addModel = useCallback((raw: string) => {
+    const id = raw.trim(); if (!id || id.length > 120) return
+    setCustom((a) => (a.includes(id) ? a : [...a, id])); setS((o) => ({ ...o, model: id }))
+  }, [setCustom, setS])
+  const removeModel = useCallback((id: string) => setCustom((a) => a.filter((x) => x !== id)), [setCustom])
   const t = useCallback((k: string) => tr(s.lang, k), [s.lang])
   const go = useCallback((p: Page) => { setPage(p); setDrawer(false) }, [])
   const newChat = useCallback(() => { setActiveId(null); setPage('chat'); setDrawer(false) }, [])
@@ -87,7 +94,7 @@ export function Provider({ children }: { children: ReactNode }) {
 
   const v = useMemo<Ctx>(() => ({
     s, set, resetSettings, lang: s.lang, t, convs, setConvs, activeId, setActiveId, page, go, newChat, draft, setDraft,
-    prompts, setPrompts, models, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, setDrawer
-  }), [s, set, resetSettings, t, convs, setConvs, activeId, page, go, newChat, draft, prompts, setPrompts, models, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer])
+    prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, setDrawer
+  }), [s, set, resetSettings, t, convs, setConvs, activeId, page, go, newChat, draft, prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer])
   return <C.Provider value={v}>{children}</C.Provider>
 }

@@ -14,7 +14,7 @@ export interface Msg {
   feedback?: 'up' | 'down'; error?: string
 }
 export interface Conv { id: string; title: string; pinned: boolean; updated: number; msgs: Msg[] }
-export interface ModelInfo { id: string; name: string; provider: string; owner?: string; description?: string; context?: number }
+export interface ModelInfo { id: string; name: string; provider: string; owner?: string; description?: string; context?: number; manual?: boolean }
 export interface SavedPrompt { id: string; title: string; text: string }
 
 export interface Settings {

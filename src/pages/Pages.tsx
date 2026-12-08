@@ -31,7 +31,7 @@ export function ModelsPage() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {list.map((m) => (
           <Card key={m.id} className="flex flex-col !p-4">
-            <div className="flex items-start justify-between gap-2"><div className="break-all font-mono text-sm" dir="ltr">{m.name}</div><BadgeCheck size={16} className="shrink-0 text-ok" aria-label={t('verified')} /></div>
+            <div className="flex items-start justify-between gap-2"><div className="break-all font-mono text-sm" dir="ltr">{m.name}</div>{m.manual ? <span className="text-xs text-muted">{t('manual')}</span> : <BadgeCheck size={16} className="shrink-0 text-ok" aria-label={t('verified')} />}</div>
             <div className="mt-1 text-xs text-muted" dir="ltr">{m.provider}{m.context ? ` · ${t('ctx')} ${ctxFmt(m.context)} ${t('tokens')}` : ''}</div>
             {m.description && <p className="mt-2 line-clamp-3 text-xs text-muted" dir="auto">{m.description}</p>}
             <button className={`btn mt-auto pt-0 ${m.id === s.model ? 'btn-line' : 'btn-primary'} mt-4`} disabled={m.id === s.model} onClick={() => { set({ model: m.id }); go('chat') }}>{m.id === s.model ? t('current') : t('useModel')}</button>

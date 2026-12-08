@@ -25,6 +25,7 @@ const D: Record<string, [string, string]> = {
   error: ['Error', 'خطا'], retry: ['Retry', 'تلاش مجدد'], loading: ['Loading…', 'در حال بارگذاری…'],
   selectModel: ['Select model', 'انتخاب مدل'], searchModels: ['Search models', 'جستجوی مدل‌ها'],
   verified: ['Listed by provider', 'تایید شده توسط ارائه‌دهنده'], ctx: ['Context', 'زمینه'], tokens: ['tokens', 'توکن'],
+  addModelId: ['Add a model ID manually', 'افزودن دستی شناسه‌ی مدل'], manual: ['Manual', 'دستی'], removeModel: ['Remove', 'حذف'],
   noModels: ['No models available. Check the API configuration.', 'مدلی در دسترس نیست. تنظیمات API را بررسی کنید.'],
   useModel: ['Use as default', 'استفاده به‌عنوان پیش‌فرض'], current: ['Current default', 'پیش‌فرض فعلی'],
   uploading: ['Uploading', 'در حال بارگذاری'], ready: ['Ready', 'آماده'], failed: ['Failed', 'ناموفق'], truncated: ['truncated', 'کوتاه‌شده'],

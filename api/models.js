@@ -17,7 +17,7 @@ export default async function handler(req, res) {
       return res.status(r.status).json({ error: msg || 'Provider error' })
     }
     const j = await r.json()
-    const list = Array.isArray(j.data) ? j.data : Array.isArray(j) ? j : []
+    const list = Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : Array.isArray(j) ? j : []
     let provider = process.env.AI_PROVIDER_NAME
     if (!provider) { try { provider = new URL(base).hostname } catch { provider = 'provider' } }
     const models = list
@@ -31,6 +31,9 @@ export default async function handler(req, res) {
         context: Number(m.context_length || m.context_window || m.max_context_length) || undefined
       }))
       .sort((a, b) => a.id.localeCompare(b.id))
+    // Optional fixed list from env (AI_MODELS=id1,id2,...) for providers whose /models endpoint is empty
+    const manual = (process.env.AI_MODELS || '').split(/[,\n]/).map((x) => x.trim()).filter((x) => x && x.length <= 120)
+    for (const id of manual) if (!models.some((m) => m.id === id)) models.push({ id, name: id, provider, manual: true })
     res.setHeader('Cache-Control', 's-maxage=60')
     return res.status(200).json({ models })
   } catch (e) {
