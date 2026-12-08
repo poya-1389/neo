@@ -1,0 +1,26 @@
+export type Lang = 'fa' | 'en'
+export type Theme = 'dark-emerald' | 'light-emerald' | 'midnight-indigo'
+export type Page = 'chat' | 'agent' | 'history' | 'models' | 'prompts' | 'settings' | 'role' | 'about'
+
+export interface Attachment {
+  id: string; name: string; type: string; size: number
+  status: 'uploading' | 'ready' | 'error'; progress: number
+  kind: 'text' | 'image'; content?: string; truncated?: boolean; error?: string
+}
+export interface FileRef { id: string; name: string; type: string; size: number; kind: 'text' | 'image' }
+export interface Msg {
+  id: string; role: 'user' | 'assistant'; content: string; ts: number
+  files?: FileRef[]; fileContext?: string; images?: string[]
+  feedback?: 'up' | 'down'; error?: string
+}
+export interface Conv { id: string; title: string; pinned: boolean; updated: number; msgs: Msg[] }
+export interface ModelInfo { id: string; name: string; provider: string; owner?: string; description?: string; context?: number }
+export interface SavedPrompt { id: string; title: string; text: string }
+
+export interface Settings {
+  lang: Lang; theme: Theme; accent: string; userName: string
+  aiName: string; role: string; personality: string; behavior: string; special: string; systemPrompt: string
+  model: string; temperature: number; maxTokens: number
+  agentName: string; agentRole: string; agentInstructions: string; agentMaxSteps: number
+  maxFileMB: number; maxFileChars: number
+}
