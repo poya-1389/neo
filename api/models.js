@@ -35,7 +35,7 @@ export default async function handler(req, res) {
     const manual = (process.env.AI_MODELS || '').split(/[,\n]/).map((x) => x.trim()).filter((x) => x && x.length <= 120)
     for (const id of manual) if (!models.some((m) => m.id === id)) models.push({ id, name: id, provider, manual: true })
     res.setHeader('Cache-Control', 's-maxage=60')
-    return res.status(200).json({ models })
+    return res.status(200).json({ models, features: { search: !!process.env.TAVILY_API_KEY } })
   } catch (e) {
     return res.status(502).json({ error: 'Could not reach the AI provider: ' + e.message })
   }

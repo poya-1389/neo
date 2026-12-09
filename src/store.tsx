@@ -38,6 +38,7 @@ interface Ctx {
   page: Page; go: (p: Page) => void; newChat: () => void
   draft: string; setDraft: (t: string) => void
   prompts: SavedPrompt[]; setPrompts: Dispatch<SetStateAction<SavedPrompt[]>>
+  mode: 'chat' | 'agent'; setMode: (m: 'chat' | 'agent') => void; webSearch: boolean; setWebSearch: (b: boolean) => void; features: { search: boolean }
   models: ModelInfo[]; addModel: (id: string) => void; removeModel: (id: string) => void; modelStatus: 'loading' | 'ready' | 'error'; modelError: string; reloadModels: () => void
   sidebarCollapsed: boolean; setSidebarCollapsed: (b: boolean) => void; drawer: boolean; setDrawer: (b: boolean) => void
 }
@@ -57,14 +58,15 @@ export function Provider({ children }: { children: ReactNode }) {
   const [modelError, setModelError] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useLS('neo.collapsed', false)
   const [drawer, setDrawer] = useState(false)
+  const [mode, setMode] = useState<'chat' | 'agent'>('chat'); const [webSearch, setWebSearch] = useState(false); const [features, setFeatures] = useState({ search: false })
 
   const set = useCallback((p: Partial<Settings>) => setS((o) => ({ ...o, ...p })), [setS])
   const resetSettings = useCallback(() => setS(DEFAULTS), [setS])
 
   const reloadModels = useCallback(() => {
     setModelStatus('loading'); setModelError('')
-    fetchModels().then((m) => {
-      setServerModels(m); setModelStatus('ready')
+    fetchModels().then(({ models: m, features: f }) => {
+      setServerModels(m); setFeatures(f); setModelStatus('ready')
       setS((o) => (!o.model ? { ...o, model: m[0]?.id ?? '' } : o))
     }).catch((e: Error) => { setServerModels([]); setModelStatus('error'); setModelError(e.message) })
   }, [setS])
@@ -90,7 +92,8 @@ export function Provider({ children }: { children: ReactNode }) {
 
   const v = useMemo<Ctx>(() => ({
     s, set, resetSettings, lang: s.lang, t, convs, setConvs, activeId, setActiveId, page, go, newChat, draft, setDraft,
-    prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, setDrawer
-  }), [s, set, resetSettings, t, convs, setConvs, activeId, page, go, newChat, draft, prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer])
+    prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, setDrawer,
+    mode, setMode, webSearch, setWebSearch, features
+  }), [mode, webSearch, features, s, set, resetSettings, t, convs, setConvs, activeId, page, go, newChat, draft, prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer])
   return <C.Provider value={v}>{children}</C.Provider>
 }

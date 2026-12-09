@@ -1,34 +1,35 @@
-# 𝙽𝚎𝚘 𝙰𝚒 | هوش‌مصنوعی نئو
+# 𝙽𝚎𝚘 𝙰𝚒 | هوش مصنوعی نئو
 
-دستیار و پلتفرم عامل هوشمند — React + TypeScript + Vite + Tailwind + Framer Motion، آماده‌ی استقرار روی Vercel.
-Premium AI assistant & agent workspace. Your API key stays on the server (Vercel Functions) and never reaches the browser.
+React + TypeScript + Vite + Tailwind + Framer Motion, deployed on Vercel. API keys live only in server environment variables.
 
-## اجرا روی کامپیوتر / Run locally
+## Environment variables (Vercel → Settings → Environment Variables)
+| Name | Required | Purpose |
+|---|---|---|
+| `AI_API_KEY` | yes | Provider key (server only, never `VITE_`) |
+| `AI_BASE_URL` | yes | OpenAI-compatible endpoint, ending in `/v1` |
+| `AI_MODELS` | optional | Comma-separated model IDs when the provider's `/models` list is empty |
+| `AI_MAX_TOKENS` | optional | Max tokens per answer (default 8192) |
+| `TAVILY_API_KEY` | optional | Enables web search and Agent research |
+| `ACCESS_CODE` | recommended | Visitors must enter it once; protects your credit |
+| `NEO_WEBSITE_URL`, `NEO_TELEGRAM_URL`, `NEO_INSTAGRAM_URL`, `NEO_X_URL`, `NEO_GITHUB_URL`, `NEO_YOUTUBE_URL`, `NEO_DISCORD_URL` | optional | Public links shown on the About page (only valid https URLs appear) |
+
+After changing variables: **Redeploy**.
+
+## Core role / system prompt
+`server/ai/system-prompt.js` — replace the `[TODO …]` string. Users can never see or change it.
+
+## Run locally
 ```bash
 npm install
-cp .env.example .env.local    # fill AI_API_KEY
-npm i -g vercel               # needed so /api functions run locally
-vercel dev                    # open the printed URL
+cp .env.example .env.local
+npm i -g vercel && vercel dev
 ```
-(`npm run dev` فقط فرانت‌اند را اجرا می‌کند و `/api` کار نمی‌کند؛ از `vercel dev` استفاده کنید.)
 
-## استقرار روی Vercel / Deploy
-1. پروژه را در GitHub آپلود کنید (`git init && git add . && git commit -m init`, سپس push به یک ریپوی جدید).
-2. در vercel.com → **Add New → Project** → ریپو را Import کنید. Framework: **Vite** (خودکار تشخیص داده می‌شود).
-3. قبل از Deploy، در **Environment Variables** اضافه کنید:
-   - `AI_API_KEY` = کلید API شما (**بدون** پیشوند `VITE_`)
-   - `AI_BASE_URL` = مثلا `https://api.openai.com/v1` (هر ارائه‌دهنده‌ی سازگار با OpenAI: OpenRouter، Groq، DeepSeek، …)
-   - `AI_PROVIDER_NAME` = نام نمایشی (اختیاری)
-   - `ACCESS_CODE` = یک رمز دلخواه (اختیاری ولی **قویا توصیه می‌شود** تا دیگران از اعتبار شما مصرف نکنند؛ بعدش در Settings → API Configuration وارد کنید)
-4. **Deploy** را بزنید. بعد از هر تغییر در Environment Variables باید Redeploy کنید.
-5. اگر لیست مدل‌ها خالی بود: Settings → API Configuration وضعیت و پیام خطا را نشان می‌دهد.
+## Deploy
+Push to GitHub → Import in Vercel (Framework: Vite) → add the variables above → Deploy.
 
-## ساختار / Structure
-- `api/chat.js` — streaming proxy, validation, error handling · `api/models.js` — loads models from the provider (nothing hardcoded)
-- `src/` — UI: Chat, Agent, History, Models, Prompts, Settings, Role, About
-- `public/` — favicon.svg, PNG icons, `lottie/` (your TGS pack converted to Lottie JSON, recolored mint)
-
-## یادداشت‌ها / Notes
-- Files are parsed in the browser (PDF/DOCX/text); a file is only sent if its status is **Ready**. Images need a vision-capable model and are not kept after reload (localStorage size).
-- Agent mode = plan → execute steps → final result, all real model calls. No external tools are connected, and the UI says so.
-- Chats and settings live in localStorage of each visitor's browser.
+## Troubleshooting
+- `/api/models` returns `{"models":[]}` → set `AI_MODELS`.
+- "web page instead of an API response" → `AI_BASE_URL` is wrong (needs `/v1`).
+- Long answers cut off → raise `AI_MAX_TOKENS`; functions are allowed 60 s (`vercel.json`).
+- Web search button disabled → `TAVILY_API_KEY` missing.

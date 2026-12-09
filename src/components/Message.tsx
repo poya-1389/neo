@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -8,15 +8,18 @@ import type { Msg } from '../types'
 import { useApp } from '../store'
 import { Logo } from './Logo'
 import { Mira } from './Mira'
+import { Activity } from './Activity'
+import { Artifact } from './Artifact'
 import { CopyBtn, timeFmt } from './ui'
 import { fmtSize } from '../lib/files'
 
 const textOf = (n: ReactNode): string => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(textOf).join('') : n && typeof n === 'object' && 'props' in n ? textOf((n as any).props.children) : '')
 
-function Pre({ children }: { children?: ReactNode }) {
+function CodeBlock({ children, streaming }: { children?: ReactNode; streaming: boolean }) {
   const code = textOf(children).replace(/\n$/, '')
-  const cls: string = (children as any)?.props?.className || ''
-  const lang = /language-(\w+)/.exec(cls)?.[1] || 'code'
+  const lang = /language-([\w-]+)/.exec((children as any)?.props?.className || '')?.[1] || 'text'
+  const n = code.split('\n').length
+  if (n >= 14 || (lang === 'html' && n >= 6)) return <Artifact code={code} lang={lang} streaming={streaming} />
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-line" dir="ltr">
       <div className="flex items-center justify-between bg-elev px-3 py-1"><span className="font-mono text-xs text-muted">{lang}</span><CopyBtn text={code} /></div>
@@ -24,13 +27,15 @@ function Pre({ children }: { children?: ReactNode }) {
     </div>
   )
 }
-export function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+export function Markdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  const components = useMemo(() => ({
+    pre: ({ children }: { children?: ReactNode }) => <CodeBlock streaming={streaming}>{children}</CodeBlock>,
+    table: ({ children }: { children?: ReactNode }) => <div className="tw"><table>{children}</table></div>,
+    a: ({ href, children }: { href?: string; children?: ReactNode }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
+  }), [streaming])
   return (
     <div className={`md ${streaming ? 'caret' : ''}`} dir="auto">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
-        components={{ pre: Pre as any, table: ({ children }) => <div className="tw"><table>{children}</table></div>, a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> }}>
-        {text}
-      </ReactMarkdown>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]} components={components as any}>{text}</ReactMarkdown>
     </div>
   )
 }
@@ -40,27 +45,37 @@ interface P { m: Msg; streaming: boolean; isLast: boolean; onRegen: () => void; 
 export function Message({ m, streaming, isLast, onRegen, onEdit, onFeedback, busy }: P) {
   const { t, lang, s } = useApp(); const [editing, setEditing] = useState(false); const [val, setVal] = useState(m.content)
   const user = m.role === 'user'
+  const body = useMemo(() => (m.sources?.length ? m.content.replace(/\[(\d{1,2})\]/g, (x, n) => { const src = m.sources![Number(n) - 1]; return src ? `[\\[${n}\\]](${src.url})` : x }) : m.content), [m.content, m.sources])
+  const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return u } }
   return (
-    <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .25 }} className="group flex gap-3">
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .22, ease: 'easeOut' }} className="group flex gap-3">
       <div className="mt-1 shrink-0">
-        {user ? <div className="grid h-8 w-8 place-items-center rounded-full bg-indigod text-mint"><User size={16} /></div> : <Logo size={32} />}
+        {user ? <div className="grid h-8 w-8 place-items-center rounded-full bg-indigod text-mint"><User size={16} /></div> : <Logo size={36} animated={streaming} />}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="mb-1 flex items-center gap-2 text-xs text-muted"><b className="text-ink">{user ? s.userName || t('you') : s.aiName || 'Neo'}</b><span>{timeFmt(m.ts, lang)}</span></div>
+        <div className="mb-1 flex items-center gap-2 text-xs text-muted"><b className="text-ink">{user ? s.userName || t('you') : 'Neo'}</b><span>{timeFmt(m.ts, lang)}</span></div>
         {m.files && m.files.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
             {m.files.map((f) => <span key={f.id} className="surface inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs">{f.kind === 'image' ? <Img size={13} /> : <FileText size={13} />}<span className="max-w-[10rem] truncate" dir="ltr">{f.name}</span><span className="text-muted">{fmtSize(f.size)}</span></span>)}
           </div>
         )}
         {m.images && m.images.length > 0 && <div className="mb-2 flex flex-wrap gap-2">{m.images.map((u, i) => <img key={i} src={u} alt="" className="max-h-40 rounded-xl border border-line" />)}</div>}
+        {!user && <Activity steps={m.activity} notice={m.notice} />}
         {editing ? (
           <div className="space-y-2">
             <textarea className="input min-h-[6rem]" value={val} onChange={(e) => setVal(e.target.value)} dir="auto" autoFocus />
-            <div className="flex gap-2"><button className="btn btn-primary !py-1.5" disabled={!val.trim()} onClick={() => { setEditing(false); onEdit(m.id, val.trim()) }}>{t('save')} & {t('send')}</button><button className="btn btn-line !py-1.5" onClick={() => { setEditing(false); setVal(m.content) }}>{t('cancel')}</button></div>
+            <div className="flex gap-2"><button className="btn btn-primary !py-1.5" disabled={!val.trim()} onClick={() => { setEditing(false); onEdit(m.id, val.trim()) }}>{t('send')}</button><button className="btn btn-line !py-1.5" onClick={() => { setEditing(false); setVal(m.content) }}>{t('cancel')}</button></div>
           </div>
         ) : user ? <div className="whitespace-pre-wrap break-words leading-7" dir="auto">{m.content}</div>
-          : m.content ? <Markdown text={m.content} streaming={streaming} /> : streaming ? <Thinking /> : null}
-        {m.error && <div className="mt-2 rounded-xl border border-err/40 bg-err/10 px-3 py-2 text-sm text-err" role="alert" dir="auto">{t('error')}: {m.error}</div>}
+          : m.content ? <Markdown text={body} streaming={streaming} /> : streaming && !m.activity?.length ? <Thinking /> : null}
+        {m.sources && m.sources.length > 0 && (
+          <div className="mt-3"><div className="mb-1.5 text-xs font-semibold text-muted">{t('sources')}</div>
+            <div className="flex flex-wrap gap-1.5">{m.sources.map((x) => (
+              <a key={x.n} href={x.url} target="_blank" rel="noopener noreferrer" title={x.title} className="flex max-w-[15rem] items-center gap-1.5 rounded-lg border border-line bg-card px-2 py-1 text-xs transition hover:border-accent/60">
+                <span className="text-accent2">{x.n}</span><span className="truncate" dir="ltr">{host(x.url)}</span></a>))}</div></div>
+        )}
+        {m.cut && !m.error && <div className="mt-2 text-xs text-muted">{t('cutOff')}</div>}
+        {m.error && <div className="mt-2 rounded-xl border border-err/40 bg-err/10 px-3 py-2 text-sm text-err" role="alert" dir="auto">{m.error}</div>}
         {!streaming && !editing && (
           <div className="mt-1.5 flex items-center gap-0.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
             {m.content && <CopyBtn text={m.content} />}
@@ -78,5 +93,5 @@ export function Message({ m, streaming, isLast, onRegen, onEdit, onFeedback, bus
 }
 export function Thinking() {
   const { t } = useApp()
-  return <div className="flex items-center gap-2 py-1 text-sm text-muted" aria-live="polite"><Mira name="thinking" size={48} />{t('thinking')}</div>
+  return <div className="flex items-center gap-2 py-1 text-sm text-muted" aria-live="polite"><Mira name="thinking" size={40} />{t('thinking')}</div>
 }

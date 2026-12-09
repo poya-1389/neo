@@ -4,14 +4,13 @@ import { useApp } from './store'
 import { Sidebar } from './components/Sidebar'
 import { Logo } from './components/Logo'
 import Chat from './pages/Chat'
-import Agent from './pages/Agent'
 import Settings from './pages/Settings'
 import { AboutPage } from './pages/Pages'
 
 export default function App() {
   const { page, setDrawer, t, newChat } = useApp()
-  const view = page === 'agent' ? <Agent /> : page === 'settings' ? <Settings /> : page === 'about' ? <AboutPage /> : <Chat />
-  const title = page === 'agent' ? t('agentMode') : page === 'settings' ? t('settings') : page === 'about' ? t('about') : ''
+  const view = page === 'settings' ? <Settings /> : page === 'about' ? <AboutPage /> : <Chat />
+  const title = page === 'settings' ? t('settings') : page === 'about' ? t('about') : ''
   return (
     <div className="flex h-full" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
       <Sidebar />

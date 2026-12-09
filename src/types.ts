@@ -12,7 +12,10 @@ export interface Msg {
   id: string; role: 'user' | 'assistant'; content: string; ts: number
   files?: FileRef[]; fileContext?: string; images?: string[]
   feedback?: 'up' | 'down'; error?: string
+  activity?: Step[]; sources?: Source[]; notice?: string; cut?: boolean
 }
+export interface Step { id: string; label?: 'plan' | 'search' | 'answer'; status: 'running' | 'done' | 'error'; detail?: string; count?: number }
+export interface Source { n: number; title: string; url: string }
 export interface Conv { id: string; title: string; pinned: boolean; updated: number; msgs: Msg[] }
 export interface ModelInfo { id: string; name: string; provider: string; owner?: string; description?: string; context?: number; manual?: boolean }
 export interface SavedPrompt { id: string; title: string; text: string }

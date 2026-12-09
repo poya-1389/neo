@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import { motion } from 'framer-motion'
 import { ArrowUp, FileText, Globe, Image as Img, Mic, Paperclip, Square, X, AlertCircle, CheckCircle2, SlidersHorizontal } from 'lucide-react'
 import type { Attachment } from '../types'
 import { useApp } from '../store'
@@ -12,7 +13,8 @@ const SR: any = typeof window !== 'undefined' ? (window as any).SpeechRecognitio
 const iconBtn = 'btn btn-ghost !h-9 !w-9 !shrink-0 !p-0'
 
 export function Composer({ busy, onSend, onStop }: Props) {
-  const { t, s, draft, setDraft, prompts, go, lang } = useApp()
+  const { t, s, draft, setDraft, prompts, lang, mode, setMode, webSearch, setWebSearch, features } = useApp()
+  const webOn = features.search && (mode === 'agent' || webSearch)
   const [text, setText] = useState(''); const [atts, setAtts] = useState<Attachment[]>([]); const [drag, setDrag] = useState(false)
   const [menu, setMenu] = useState<'' | 'attach' | 'tools'>(''); const [rec, setRec] = useState(false)
   const ta = useRef<HTMLTextAreaElement>(null); const fileIn = useRef<HTMLInputElement>(null); const imgIn = useRef<HTMLInputElement>(null); const docIn = useRef<HTMLInputElement>(null)
@@ -69,7 +71,7 @@ export function Composer({ busy, onSend, onStop }: Props) {
             ))}
           </div>
         )}
-        <textarea ref={ta} rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('placeholder')} dir="auto" aria-label={t('placeholder')} enterKeyHint="send"
+        <textarea ref={ta} rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={mode === 'agent' ? t('agentPH') : t('placeholder')} dir="auto" aria-label={t('placeholder')} enterKeyHint="send"
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia('(hover: hover)').matches) { e.preventDefault(); send() } }}
           className="block max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-3 py-2.5 text-[.95rem] leading-6 outline-none placeholder:text-muted" />
         <div className="flex items-center gap-0.5 px-0.5 pt-0.5">
@@ -78,10 +80,14 @@ export function Composer({ busy, onSend, onStop }: Props) {
           <input ref={docIn} type="file" multiple hidden accept=".pdf,.docx,.txt,.md,.csv,.json" onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
           <button ref={attachBtn} className={iconBtn} title={t('attach')} aria-label={t('attach')} aria-expanded={menu === 'attach'} onClick={() => setMenu(menu === 'attach' ? '' : 'attach')}><Paperclip size={18} /></button>
           <button ref={toolsBtn} className={iconBtn} title={t('moreTools')} aria-label={t('moreTools')} aria-expanded={menu === 'tools'} onClick={() => setMenu(menu === 'tools' ? '' : 'tools')}>{rec ? <Mira name="voice" size={26} /> : <SlidersHorizontal size={18} />}</button>
-          <button className={`${iconBtn} cursor-not-allowed opacity-50`} disabled title={`${t('webSearch')} — ${t('soon')}`} aria-label={`${t('webSearch')} — ${t('soon')}`}><Globe size={18} /></button>
-          <div className="ms-1 flex shrink-0 rounded-lg bg-elev p-0.5 text-xs" role="group" aria-label={t('agentMode')}>
-            <button className="rounded-md bg-card px-2.5 py-1 font-medium shadow-sm" aria-pressed="true">{t('chatMode')}</button>
-            <button className="rounded-md px-2.5 py-1 text-muted hover:text-ink" aria-pressed="false" onClick={() => go('agent')}>{t('agentLbl')}</button>
+<button className={`${iconBtn} ${webOn ? '!bg-elev !text-accent2' : ''}`} disabled={!features.search || mode === 'agent'} onClick={() => setWebSearch(!webSearch)} aria-pressed={webOn} title={features.search ? t('webSearch') : t('webNA')} aria-label={t('webSearch')}><Globe size={18} /></button>
+          <div className="relative ms-1 flex shrink-0 rounded-lg bg-elev p-0.5 text-xs" role="group" aria-label="Mode">
+            {(['chat', 'agent'] as const).map((k) => (
+              <button key={k} onClick={() => setMode(k)} aria-pressed={mode === k} className={`relative z-10 rounded-md px-2.5 py-1 font-medium transition-colors ${mode === k ? 'text-ink' : 'text-muted hover:text-ink'}`}>
+                {mode === k && <motion.span layoutId="modepill" className="absolute inset-0 -z-10 rounded-md bg-card shadow-sm" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />}
+                {k === 'chat' ? t('chatMode') : t('agentLbl')}
+              </button>
+            ))}
           </div>
           <div className="ms-auto flex min-w-0 items-center gap-1">
             <ModelSelect />
@@ -96,7 +102,6 @@ export function Composer({ busy, onSend, onStop }: Props) {
         <button className={row} onClick={() => { closeMenu(); docIn.current?.click() }}><FileText size={16} />{t('attachDoc')}</button>
       </Popover>
       <Popover open={menu === 'tools'} onClose={closeMenu} anchor={toolsBtn} width={260}>
-        <div className="flex items-center gap-3 px-3 py-2.5 text-sm text-muted"><Globe size={16} /><span className="flex-1">{t('webSearch')}</span><span className="rounded-md bg-elev px-1.5 py-0.5 text-[.65rem]">{t('soon')}</span></div>
         {SR && <button className={row} onClick={toggleVoice}><Mic size={16} />{rec ? t('stop') : t('voice')}</button>}
         {prompts.length > 0 && <div className="my-1 border-t border-line" />}
         <div className="min-h-0 overflow-y-auto">{prompts.map((p) => <button key={p.id} className={`${row} truncate`} onClick={() => { setText((x) => x + p.text); closeMenu(); ta.current?.focus() }}>{p.title}</button>)}</div>

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import Lottie from 'lottie-react'
 import { MIRA, type MiraName } from '../lib/mira'
-import { Logo } from './Logo'
 
 const cache = new Map<string, Promise<object | null>>()
 const load = (id: string) => {
@@ -9,15 +8,18 @@ const load = (id: string) => {
   return cache.get(id)!
 }
 
-export function Mira({ name, size = 64, loop = true }: { name: MiraName; size?: number; loop?: boolean }) {
-  const [data, setData] = useState<object | null>(null); const [failed, setFailed] = useState(false)
+/** Plays a Mira animation. With play=false it shows the first frame only (cheap for lists). */
+export function Mira({ name, size = 64, play = true }: { name: MiraName; size?: number; play?: boolean }) {
+  const [data, setData] = useState<object | null>(null)
   useEffect(() => {
     let alive = true
-    load(MIRA[name]).then((d) => { if (!alive) return; d ? setData(d) : setFailed(true) })
+    load(MIRA[name]).then((d) => { if (alive && d) setData(d) })
     return () => { alive = false }
   }, [name])
   const reduce = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (failed) return <Logo size={size} />
-  if (!data) return <div style={{ width: size, height: size }} />
-  return <div style={{ width: size, height: size }} aria-hidden="true"><Lottie animationData={data} loop={loop} autoplay={!reduce} /></div>
+  return (
+    <div style={{ width: size, height: size }} className="shrink-0" aria-hidden="true">
+      {data && <Lottie animationData={data} loop={play} autoplay={play && !reduce} />}
+    </div>
+  )
 }

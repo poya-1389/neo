@@ -57,12 +57,12 @@ export function Sidebar() {
   const { sidebarCollapsed, drawer, setDrawer } = useApp()
   return (
     <>
-      <motion.aside animate={{ width: sidebarCollapsed ? 76 : 292 }} transition={{ duration: .25, ease: 'easeInOut' }} className="glass hidden h-full shrink-0 overflow-hidden border-0 border-e md:block"><Body collapsed={sidebarCollapsed} /></motion.aside>
+      <motion.aside animate={{ width: sidebarCollapsed ? 76 : 292 }} transition={{ type: 'spring', stiffness: 320, damping: 36 }} className="glass hidden h-full shrink-0 overflow-hidden border-0 border-e md:block"><Body collapsed={sidebarCollapsed} /></motion.aside>
       <AnimatePresence>
         {drawer && (
           <>
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-40 bg-black/60 md:hidden" onClick={() => setDrawer(false)} />
-            <motion.aside initial={{ x: document.dir === 'rtl' ? '100%' : '-100%' }} animate={{ x: 0 }} exit={{ x: document.dir === 'rtl' ? '100%' : '-100%' }} transition={{ type: 'tween', duration: .25 }}
+            <motion.aside initial={{ x: document.dir === 'rtl' ? '100%' : '-100%' }} animate={{ x: 0 }} exit={{ x: document.dir === 'rtl' ? '100%' : '-100%' }} transition={{ type: 'spring', stiffness: 320, damping: 36 }}
               className="fixed inset-y-0 start-0 z-50 w-[85vw] max-w-[20rem] md:hidden" style={{ background: 'rgb(var(--bg2))', borderInlineEnd: '1px solid rgb(var(--border))' }}><Body collapsed={false} /></motion.aside>
           </>
         )}

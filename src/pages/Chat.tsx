@@ -1,17 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Code2, FileSearch, Lightbulb, PenLine } from 'lucide-react'
-import type { Attachment, Conv, Msg } from '../types'
+import type { Attachment, Conv, Msg, Step } from '../types'
 import { useApp } from '../store'
-import { streamChat, toApi } from '../lib/api'
+import { streamAgent, streamChat, toApi } from '../lib/api'
 import { uid } from '../lib/files'
 import { Mira } from '../components/Mira'
 import { TypingHeading } from '../components/TypingHeading'
 import { Message } from '../components/Message'
 import { Composer } from '../components/Composer'
 
+function apply(m: Msg, e: any): Msg {
+  switch (e.type) {
+    case 'step': {
+      const a = [...(m.activity || [])]; const i = a.findIndex((x) => x.id === e.id)
+      const { type: _t, ...rest } = e; const st = { ...(i >= 0 ? a[i] : {}), ...rest } as Step
+      if (i >= 0) a[i] = st; else a.push(st)
+      return { ...m, activity: a }
+    }
+    case 'sources': return { ...m, sources: [...(m.sources || []), ...e.items] }
+    case 'delta': return { ...m, content: m.content + e.text }
+    case 'notice': return { ...m, notice: e.code }
+    case 'finish': return e.reason === 'length' ? { ...m, cut: true } : m
+    case 'error': return { ...m, error: e.message }
+    default: return m
+  }
+}
+
 export default function Chat() {
-  const { s, t, convs, setConvs, activeId, setActiveId, go, setDraft } = useApp()
+  const { s, t, convs, setConvs, activeId, setActiveId, setDraft, mode, webSearch, features } = useApp()
   const [busy, setBusy] = useState(false); const abort = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null); const scroller = useRef<HTMLDivElement>(null); const stick = useRef(true)
   const conv = convs.find((c) => c.id === activeId)
@@ -30,12 +47,15 @@ export default function Chat() {
     setBusy(true); stick.current = true
     if (!s.model) { patchMsg(cid, aid, (m) => ({ ...m, error: t('noModel') })); setBusy(false); return }
     const ctrl = new AbortController(); abort.current = ctrl
+    const agentic = mode === 'agent' || (webSearch && features.search)
     try {
-      await streamChat({ messages: toApi(history), s, signal: ctrl.signal, onDelta: (d) => patchMsg(cid, aid, (m) => ({ ...m, content: m.content + d })) })
+      if (agentic) await streamAgent({ messages: toApi(history), s, mode: mode === 'agent' ? 'agent' : 'search', signal: ctrl.signal, onEvent: (e) => patchMsg(cid, aid, (m) => apply(m, e)) })
+      else await streamChat({ messages: toApi(history), s, signal: ctrl.signal, onDelta: (d) => patchMsg(cid, aid, (m) => ({ ...m, content: m.content + d })), onFinish: (r) => r === 'length' && patchMsg(cid, aid, (m) => ({ ...m, cut: true })) })
+      if (!ctrl.signal.aborted) patchMsg(cid, aid, (m) => (!m.content && !m.error ? { ...m, error: t('emptyResp') } : m))
     } catch (e) {
       if ((e as Error).name !== 'AbortError') patchMsg(cid, aid, (m) => ({ ...m, error: (e as Error).message }))
     } finally { setBusy(false); abort.current = null }
-  }, [s, t, setConvs, patchMsg])
+  }, [s, t, setConvs, patchMsg, mode, webSearch, features])
 
   const send = (text: string, atts: Attachment[]) => {
     const ready = atts.filter((a) => a.status === 'ready')
