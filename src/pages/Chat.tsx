@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Bot, Code2, FileSearch, Lightbulb, PenLine } from 'lucide-react'
+import { Code2, FileSearch, Lightbulb, PenLine } from 'lucide-react'
 import type { Attachment, Conv, Msg } from '../types'
 import { useApp } from '../store'
-import { buildSystem, streamChat, toApi } from '../lib/api'
+import { streamChat, toApi } from '../lib/api'
 import { uid } from '../lib/files'
-import { Logo } from '../components/Logo'
+import { Mira } from '../components/Mira'
+import { TypingHeading } from '../components/TypingHeading'
 import { Message } from '../components/Message'
 import { Composer } from '../components/Composer'
 
@@ -30,7 +31,7 @@ export default function Chat() {
     if (!s.model) { patchMsg(cid, aid, (m) => ({ ...m, error: t('noModel') })); setBusy(false); return }
     const ctrl = new AbortController(); abort.current = ctrl
     try {
-      await streamChat({ messages: toApi(history, buildSystem(s)), s, signal: ctrl.signal, onDelta: (d) => patchMsg(cid, aid, (m) => ({ ...m, content: m.content + d })) })
+      await streamChat({ messages: toApi(history), s, signal: ctrl.signal, onDelta: (d) => patchMsg(cid, aid, (m) => ({ ...m, content: m.content + d })) })
     } catch (e) {
       if ((e as Error).name !== 'AbortError') patchMsg(cid, aid, (m) => ({ ...m, error: (e as Error).message }))
     } finally { setBusy(false); abort.current = null }
@@ -60,35 +61,36 @@ export default function Chat() {
   const feedback = (id: string, f: 'up' | 'down') => conv && patchMsg(conv.id, id, (m) => ({ ...m, feedback: m.feedback === f ? undefined : f }))
 
   const sugs = [
-    { i: PenLine, k: 'sugWrite', p: 'sugWriteP' }, { i: Code2, k: 'sugCode', p: 'sugCodeP' }, { i: Lightbulb, k: 'sugIdea', p: 'sugIdeaP' },
-    { i: FileSearch, k: 'sugDoc', p: 'sugDocP' }, { i: Bot, k: 'sugAgent', p: '' }
+    { i: PenLine, k: 'sugWrite', p: 'sugWriteP' }, { i: Code2, k: 'sugCode', p: 'sugCodeP' },
+    { i: Lightbulb, k: 'sugIdea', p: 'sugIdeaP' }, { i: FileSearch, k: 'sugDoc', p: 'sugDocP' }
   ]
+  const composer = <Composer busy={busy} onSend={send} onStop={() => abort.current?.abort()} />
+
+  if (msgs.length === 0) return (
+    <div className="flex h-full flex-col items-center justify-center overflow-y-auto px-1 pb-4">
+      <div className="w-full max-w-3xl">
+        <div className="mb-6 flex flex-col items-center"><Mira name="welcome" size={96} /><TypingHeading /></div>
+        {composer}
+        <div className="flex gap-2 overflow-x-auto px-3 pb-1 pt-1 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-4" aria-label={t('sugWrite')}>
+          {sugs.map(({ i: I, k, p }) => (
+            <button key={k} className="flex h-9 shrink-0 items-center gap-2 rounded-xl border border-line bg-card px-3 text-sm text-muted transition hover:border-accent/60 hover:text-ink" onClick={() => setDraft(t(p))}>
+              <I size={15} className="text-accent2" />{t(k)}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
 
   return (
     <div className="flex h-full flex-col">
       <div ref={scroller} className="flex-1 overflow-y-auto" onScroll={() => { const el = scroller.current!; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120 }}>
-        {msgs.length === 0 ? (
-          <div className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center px-4 py-10 text-center">
-            <motion.div initial={{ scale: .8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}><Logo size={84} animated /></motion.div>
-            <h1 className="mt-6 text-2xl font-bold sm:text-3xl">{t('welcomeTitle')}</h1>
-            <p className="mt-2 text-muted">{t('welcomeSub')}</p>
-            <div className="mt-8 grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {sugs.map(({ i: I, k, p }, n) => (
-                <motion.button key={k} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: .05 * n }} whileHover={{ y: -2 }}
-                  className="glass flex items-center gap-3 rounded-2xl p-4 text-start transition hover:border-accent/60" onClick={() => (p ? setDraft(t(p)) : go('agent'))}>
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-elev text-accent2"><I size={18} /></span><span className="text-sm font-medium">{t(k)}</span>
-                </motion.button>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
-            {msgs.map((m, i) => <Message key={m.id} m={m} isLast={i === msgs.length - 1} streaming={busy && i === msgs.length - 1 && m.role === 'assistant'} busy={busy} onRegen={regen} onEdit={edit} onFeedback={feedback} />)}
-            <div ref={bottom} />
-          </div>
-        )}
+        <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
+          {msgs.map((m, i) => <Message key={m.id} m={m} isLast={i === msgs.length - 1} streaming={busy && i === msgs.length - 1 && m.role === 'assistant'} busy={busy} onRegen={regen} onEdit={edit} onFeedback={feedback} />)}
+          <div ref={bottom} />
+        </div>
       </div>
-      <Composer busy={busy} onSend={send} onStop={() => abort.current?.abort()} />
+      {composer}
     </div>
   )
 }

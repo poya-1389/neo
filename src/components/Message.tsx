@@ -7,6 +7,7 @@ import { Check, FileText, Image as Img, Pencil, RefreshCw, ThumbsDown, ThumbsUp,
 import type { Msg } from '../types'
 import { useApp } from '../store'
 import { Logo } from './Logo'
+import { Mira } from './Mira'
 import { CopyBtn, timeFmt } from './ui'
 import { fmtSize } from '../lib/files'
 
@@ -77,5 +78,5 @@ export function Message({ m, streaming, isLast, onRegen, onEdit, onFeedback, bus
 }
 export function Thinking() {
   const { t } = useApp()
-  return <div className="flex items-center gap-2 py-1 text-sm text-muted" aria-live="polite"><span className="flex gap-1">{[0, 1, 2].map((i) => <span key={i} className="dot h-2 w-2 rounded-full bg-accent2" />)}</span>{t('thinking')}</div>
+  return <div className="flex items-center gap-2 py-1 text-sm text-muted" aria-live="polite"><Mira name="thinking" size={48} />{t('thinking')}</div>
 }

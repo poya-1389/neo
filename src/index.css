@@ -3,47 +3,43 @@
 @tailwind utilities;
 @import 'highlight.js/styles/github-dark.css';
 
-:root, [data-theme='dark-emerald'] {
+:root, [data-theme='dark'] {
   --bg: 6 26 23; --bg2: 8 31 27; --card: 11 41 35; --elev: 16 55 45; --border: 28 69 58;
   --text: 236 253 245; --muted: 148 163 160; --mint: 167 243 208;
   --accent: 16 185 129; --accent2: 52 211 153; --deep: 4 120 87;
   --indigo: 79 70 229; --indigo-deep: 49 46 129; --err: 248 113 113; --ok: 52 211 153;
   color-scheme: dark;
 }
-[data-theme='light-emerald'] {
-  --bg: 240 253 248; --bg2: 229 249 240; --card: 255 255 255; --elev: 236 253 245; --border: 178 226 207;
-  --text: 6 43 36; --muted: 82 108 102; --mint: 4 120 87; --accent2: 5 150 105;
+[data-theme='light'] {
+  --bg: 244 252 248; --bg2: 233 248 241; --card: 255 255 255; --elev: 236 250 243; --border: 190 228 212;
+  --text: 6 43 36; --muted: 84 110 104; --mint: 4 120 87; --accent: 5 150 105; --accent2: 4 120 87; --deep: 4 120 87;
   --indigo: 79 70 229; --indigo-deep: 199 210 254; color-scheme: light;
 }
-[data-theme='midnight-indigo'] {
-  --bg: 10 12 31; --bg2: 14 16 42; --card: 20 22 56; --elev: 30 33 78; --border: 49 46 129;
-  --text: 238 242 255; --muted: 148 155 190; --mint: 167 243 208; --indigo: 99 102 241; color-scheme: dark;
-}
 
-html, body, #root { height: 100%; }
+html, body { height: 100%; } #root { height: 100vh; height: 100dvh; }
 body {
   margin: 0; background: rgb(var(--bg)); color: rgb(var(--text)); overflow: hidden;
   font-family: 'Inter', 'DM Sans', 'Vazirmatn', system-ui, sans-serif;
   background-image:
-    radial-gradient(900px 500px at 85% -10%, rgb(var(--indigo) / .16), transparent 60%),
-    radial-gradient(800px 500px at 0% 100%, rgb(var(--accent) / .12), transparent 60%);
+    radial-gradient(900px 500px at 85% -10%, rgb(var(--indigo) / .07), transparent 60%);
 }
 html[dir='rtl'] body { font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif; }
 * { scrollbar-width: thin; scrollbar-color: rgb(var(--border)) transparent; }
 ::selection { background: rgb(var(--accent) / .35); }
 
-.glass { background: rgb(var(--card) / .6); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgb(var(--border) / .9); }
+.glass { background: rgb(var(--card) / .92); border: 1px solid rgb(var(--border)); }
 .surface { background: rgb(var(--card)); border: 1px solid rgb(var(--border)); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; border-radius: .75rem; padding: .5rem .9rem; font-size: .875rem; font-weight: 500; transition: all .18s; cursor: pointer; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
-.btn-primary { background: linear-gradient(135deg, rgb(var(--accent)), rgb(var(--deep))); color: #fff; box-shadow: 0 6px 20px -8px rgb(var(--accent) / .7); }
-.btn-primary:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
+.btn-primary { background: rgb(var(--accent)); color: #fff; }
+.btn-primary:hover:not(:disabled) { filter: brightness(1.08); } .btn:active:not(:disabled) { transform: scale(.97); }
 .btn-ghost { color: rgb(var(--muted)); } .btn-ghost:hover:not(:disabled) { background: rgb(var(--elev)); color: rgb(var(--text)); }
 .btn-line { border: 1px solid rgb(var(--border)); background: rgb(var(--card) / .5); } .btn-line:hover:not(:disabled) { border-color: rgb(var(--accent) / .6); }
 .input { width: 100%; border-radius: .75rem; border: 1px solid rgb(var(--border)); background: rgb(var(--bg2)); padding: .6rem .8rem; font-size: .9rem; color: rgb(var(--text)); outline: none; transition: .18s; }
 .input:focus { border-color: rgb(var(--accent)); box-shadow: 0 0 0 3px rgb(var(--accent) / .18); }
-.composer { transition: box-shadow .2s, border-color .2s; }
-.composer:focus-within { border-color: rgb(var(--accent) / .8); box-shadow: 0 0 0 1px rgb(var(--accent) / .5), 0 0 34px -6px rgb(var(--accent) / .45); }
+.composer { background: rgb(var(--card)); border: 1px solid rgb(var(--border)); box-shadow: 0 1px 2px rgb(0 0 0 / .12); transition: border-color .2s, box-shadow .2s; }
+.composer:focus-within { border-color: rgb(var(--accent) / .7); box-shadow: 0 0 0 3px rgb(var(--accent) / .12); }
+.caret-bar { display: inline-block; width: 2px; height: 1.05em; margin-inline-start: 3px; vertical-align: -.15em; background: rgb(var(--accent2)); border-radius: 1px; animation: blink 1s steps(2) infinite; }
 
 .spin-slow { animation: spin 10s linear infinite; transform-origin: 50px 50px; }
 @keyframes spin { to { transform: rotate(360deg); } }

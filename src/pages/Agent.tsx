@@ -2,17 +2,18 @@ import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { AlertCircle, Bot, CheckCircle2, ChevronDown, Circle, Loader2, Play, Square, Wrench } from 'lucide-react'
 import { useApp } from '../store'
-import { buildSystem, chatOnce } from '../lib/api'
+import { chatOnce } from '../lib/api'
 import { Card, CopyBtn, ErrorBox, Field } from '../components/ui'
 import { Markdown } from '../components/Message'
 import { Logo } from '../components/Logo'
+import { Mira } from '../components/Mira'
 
 type St = 'pending' | 'running' | 'done' | 'error'
 interface Step { title: string; goal: string; status: St; output?: string; error?: string }
 type Phase = 'idle' | 'planning' | 'executing' | 'synthesizing' | 'done' | 'stopped' | 'error'
 
 export default function Agent() {
-  const { s, set, t } = useApp()
+  const { s, t, go } = useApp()
   const [task, setTask] = useState(''); const [steps, setSteps] = useState<Step[]>([]); const [phase, setPhase] = useState<Phase>('idle')
   const [result, setResult] = useState(''); const [err, setErr] = useState(''); const [open, setOpen] = useState<number | null>(null)
   const ctrl = useRef<AbortController | null>(null)
@@ -24,10 +25,10 @@ export default function Agent() {
     if (!s.model) { setErr(t('noModel')); setPhase('error'); return }
     const c = new AbortController(); ctrl.current = c
     setSteps([]); setResult(''); setErr(''); setPhase('planning'); setOpen(null)
-    const sys = buildSystem(s, 'agent'); const o = { s, signal: c.signal }
+    const o = { s, signal: c.signal, mode: 'agent' as const }
     let cur = -1
     try {
-      const raw = await chatOnce({ ...o, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Task:\n${task}\n\nBreak this into at most ${s.agentMaxSteps} concrete steps that you can carry out by reasoning alone. Respond with ONLY a JSON array like [{"title":"short title","goal":"what this step produces"}].` }] })
+      const raw = await chatOnce({ ...o, messages: [{ role: 'user', content: `Task:\n${task}\n\nBreak this into at most ${s.agentMaxSteps} concrete steps that you can carry out by reasoning alone. Respond with ONLY a JSON array like [{"title":"short title","goal":"what this step produces"}].` }] })
       const m = /\[[\s\S]*\]/.exec(raw); if (!m) throw new Error('The model did not return a valid plan.')
       const plan = (JSON.parse(m[0]) as { title?: string; goal?: string }[]).filter((x) => x && x.title).slice(0, s.agentMaxSteps)
       if (!plan.length) throw new Error('The model returned an empty plan.')
@@ -36,11 +37,11 @@ export default function Agent() {
       const memo: string[] = []
       for (let i = 0; i < list.length; i++) {
         cur = i; upd(i, { status: 'running' }); setOpen(i)
-        const out = await chatOnce({ ...o, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Overall task:\n${task}\n\nResults so far:\n${memo.join('\n\n') || '(none)'}\n\nNow carry out step ${i + 1}/${list.length}: "${list[i].title}" — ${list[i].goal}\nReason it through and give the concrete output of this step only.` }] })
+        const out = await chatOnce({ ...o, messages: [{ role: 'user', content: `Overall task:\n${task}\n\nResults so far:\n${memo.join('\n\n') || '(none)'}\n\nNow carry out step ${i + 1}/${list.length}: "${list[i].title}" — ${list[i].goal}\nReason it through and give the concrete output of this step only.` }] })
         memo.push(`Step ${i + 1} (${list[i].title}):\n${out}`); upd(i, { status: 'done', output: out }); cur = -1
       }
       setPhase('synthesizing')
-      setResult(await chatOnce({ ...o, messages: [{ role: 'system', content: sys }, { role: 'user', content: `Task:\n${task}\n\nStep results:\n${memo.join('\n\n')}\n\nWrite the final, well-structured result for the user.` }] }))
+      setResult(await chatOnce({ ...o, messages: [{ role: 'user', content: `Task:\n${task}\n\nStep results:\n${memo.join('\n\n')}\n\nWrite the final, well-structured result for the user.` }] }))
       setPhase('done')
     } catch (e) {
       if ((e as Error).name === 'AbortError') { setPhase('stopped'); if (cur >= 0) upd(cur, { status: 'pending' }) }
@@ -58,12 +59,8 @@ export default function Agent() {
       <div className="mx-auto grid max-w-6xl gap-5 px-4 py-6 sm:px-8 lg:grid-cols-[22rem_1fr]">
         <div className="space-y-4">
           <Card>
-            <div className="mb-4 flex items-center gap-3"><Logo size={40} animated={running} /><div><div className="font-semibold" dir="auto">{s.agentName}</div><div className="text-xs text-muted">{t('agents')}</div></div></div>
-            <div className="space-y-3">
-              <Field label={t('agentName')}><input className="input" value={s.agentName} onChange={(e) => set({ agentName: e.target.value })} dir="auto" /></Field>
-              <Field label={t('agentRole')}><textarea className="input min-h-[4.5rem]" value={s.agentRole} onChange={(e) => set({ agentRole: e.target.value })} dir="auto" /></Field>
-              <Field label={t('agentInstr')}><textarea className="input min-h-[4.5rem]" value={s.agentInstructions} onChange={(e) => set({ agentInstructions: e.target.value })} dir="auto" /></Field>
-            </div>
+            <div className="flex items-center gap-3"><Logo size={40} animated={running} /><div className="min-w-0 flex-1"><div className="font-semibold">Neo Agent</div><div className="text-xs text-muted">{t('agentMode')}</div></div>
+              <button className="btn btn-line !py-1.5" onClick={() => go('chat')}>{t('chat')}</button></div>
           </Card>
           <Card>
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold"><Wrench size={16} />{t('tools')}</div>
@@ -83,14 +80,14 @@ export default function Agent() {
           </Card>
           {err && <ErrorBox msg={err} onRetry={run} />}
           {phase === 'idle' ? (
-            <Card className="grid place-items-center py-12 text-center text-sm text-muted"><Bot size={34} className="mb-3 text-accent2" />{t('idleAgent')}</Card>
+            <Card className="grid place-items-center py-12 text-center text-sm text-muted"><Mira name="thinking" size={96} />{t('idleAgent')}</Card>
           ) : (
             <Card>
               <div className="mb-3 flex items-center justify-between"><h3 className="font-semibold">{t('timeline')}</h3><span className="text-xs text-muted">{pct}%</span></div>
               <div className="mb-4 h-1.5 overflow-hidden rounded bg-elev"><div className={`h-full rounded transition-all duration-500 ${running ? 'progress-bar' : 'bg-accent'}`} style={{ width: `${Math.max(pct, running ? 6 : 0)}%` }} /></div>
               {running && current && <div className="mb-3 rounded-xl bg-elev px-3 py-2 text-sm"><span className="text-muted">{t('currentAction')}: </span><span dir="auto">{current}</span></div>}
               <ol className="space-y-2">
-                {phase === 'planning' && <li className="flex items-center gap-3 text-sm">{icon('running')}{t('planning')}</li>}
+                {phase === 'planning' && <li className="flex items-center gap-3 text-sm"><Mira name="thinking" size={40} />{t('planning')}</li>}
                 {steps.map((st, i) => (
                   <motion.li key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="surface rounded-xl">
                     <button className="flex w-full items-center gap-3 p-3 text-start" onClick={() => setOpen(open === i ? null : i)} disabled={!st.output && !st.error}>

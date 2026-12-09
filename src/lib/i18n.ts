@@ -3,6 +3,9 @@ import type { Lang } from '../types'
 const D: Record<string, [string, string]> = {
   newChat: ['New chat', 'گفتگوی جدید'], search: ['Search conversations', 'جستجوی گفتگوها'],
   pinned: ['Pinned', 'پین‌شده‌ها'], recent: ['Recent', 'اخیر'], noConvs: ['No conversations yet', 'هنوز گفتگویی نیست'],
+  dark: ['Dark', 'تیره'], light: ['Light', 'روشن'], personalization: ['Personalization', 'شخصی‌سازی'], privData: ['Privacy & Data', 'حریم خصوصی و داده‌ها'],
+  displayName: ['Display name', 'نام نمایشی'], privDesc: ['Manage your conversations and personal data.', 'گفتگوها و داده‌های شخصی خود را مدیریت کنید.'],
+  chatMode: ['Chat', 'گفتگو'], agentLbl: ['Agent', 'عامل'], webSearch: ['Web search', 'جستجوی وب'], soon: ['Soon', 'به‌زودی'], voiceStop: ['Listening…', 'در حال گوش دادن…'], moreTools: ['Tools', 'ابزارها'],
   chat: ['Chat', 'گفتگو'], agents: ['AI Agents', 'عامل‌های هوشمند'], models: ['Explore models', 'کاوش مدل‌ها'],
   prompts: ['Saved prompts', 'پرامپت‌های ذخیره‌شده'], history: ['Conversation history', 'تاریخچه گفتگوها'],
   settings: ['Settings', 'تنظیمات'], role: ['Role & Personality', 'نقش و شخصیت'], about: ['About Neo Ai', 'درباره نئو'],

@@ -42,11 +42,6 @@ function Body({ collapsed }: { collapsed: boolean }) {
         )}
       </div>
       <div className="space-y-1 border-t border-line pt-3">
-        <Nav collapsed={collapsed} page="agent" label={t('agents')} icon={<Bot size={ic} />} />
-        <Nav collapsed={collapsed} page="models" label={t('models')} icon={<Compass size={ic} />} />
-        <Nav collapsed={collapsed} page="prompts" label={t('prompts')} icon={<BookMarked size={ic} />} />
-        <Nav collapsed={collapsed} page="history" label={t('history')} icon={<History size={ic} />} />
-        <Nav collapsed={collapsed} page="role" label={t('role')} icon={<UserCog size={ic} />} />
         <Nav collapsed={collapsed} page="settings" label={t('settings')} icon={<Cog size={ic} />} />
         <Nav collapsed={collapsed} page="about" label={t('about')} icon={<Info size={ic} />} />
       </div>

@@ -5,7 +5,7 @@ import { fetchModels } from './lib/api'
 import { uid } from './lib/files'
 
 export const DEFAULTS: Settings = {
-  lang: 'fa', theme: 'dark-emerald', accent: '#10B981', userName: '',
+  lang: 'fa', theme: 'dark', accent: '#10B981', userName: '',
   aiName: 'Neo', role: 'You are Neo, a helpful, precise and friendly AI assistant.',
   personality: 'Warm, clear, concise and curious.', behavior: 'Be honest. Ask a clarifying question when a request is ambiguous. Never invent facts or sources; say when you are unsure.', special: '',
   systemPrompt: 'You are an AI assistant inside the Neo Ai app.',
@@ -72,13 +72,9 @@ export function Provider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const d = document.documentElement
-    d.lang = s.lang; d.dir = s.lang === 'fa' ? 'rtl' : 'ltr'; d.dataset.theme = s.theme
-    const rgb = hexRgb(s.accent)
-    if (rgb) {
-      d.style.setProperty('--accent', rgb.join(' '))
-      d.style.setProperty('--accent2', rgb.map((c) => Math.min(255, c + 40)).join(' '))
-    }
-  }, [s.lang, s.theme, s.accent])
+    d.lang = s.lang; d.dir = s.lang === 'fa' ? 'rtl' : 'ltr'
+    d.dataset.theme = String(s.theme).startsWith('light') ? 'light' : 'dark'
+  }, [s.lang, s.theme])
 
   const models = useMemo<ModelInfo[]>(() => [...serverModels, ...custom.filter((id) => !serverModels.some((m) => m.id === id)).map((id) => ({ id, name: id, provider: 'manual', manual: true }))], [serverModels, custom])
   const addModel = useCallback((raw: string) => {

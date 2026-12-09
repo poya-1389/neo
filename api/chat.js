@@ -1,4 +1,12 @@
-const ROLES = new Set(['system', 'user', 'assistant'])
+import { CORE_SYSTEM_PROMPT, AGENT_SYSTEM_PROMPT } from '../server/ai/system-prompt.js'
+
+const ROLES = new Set(['user', 'assistant'])
+const hits = new Map() // best-effort per-instance limiter; use a shared store (e.g. Upstash) for strict limits
+function limited(ip) {
+  const now = Date.now(); const a = (hits.get(ip) || []).filter((t) => now - t < 60000)
+  a.push(now); hits.set(ip, a); if (hits.size > 5000) hits.clear()
+  return a.length > 40
+}
 
 function bad(res, code, error) {
   return res.status(code).json({ error })
@@ -11,9 +19,13 @@ export default async function handler(req, res) {
   const code = process.env.ACCESS_CODE
   if (code && req.headers['x-access-code'] !== code) return bad(res, 401, 'Invalid or missing access code.')
 
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim()
+  if (limited(ip)) return bad(res, 429, 'Too many requests. Please wait a moment.')
   const b = req.body
   if (!b || typeof b !== 'object') return bad(res, 400, 'Invalid JSON body.')
-  const { messages, model, temperature, max_tokens, stream } = b
+  const { model, temperature, max_tokens, stream, mode } = b
+  // Clients can never inject system messages: the server owns the system prompt.
+  const messages = Array.isArray(b.messages) ? b.messages.filter((m) => m && m.role !== 'system') : null
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 200) return bad(res, 400, 'messages must be a non-empty array (max 200).')
   for (const m of messages) {
     if (!m || !ROLES.has(m.role) || !(typeof m.content === 'string' || Array.isArray(m.content))) return bad(res, 400, 'Invalid message format.')
@@ -32,7 +44,7 @@ export default async function handler(req, res) {
     upstream = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, messages, temperature: temp, max_tokens: max, stream: wantStream }),
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: mode === 'agent' ? AGENT_SYSTEM_PROMPT : CORE_SYSTEM_PROMPT }, ...messages], temperature: temp, max_tokens: max, stream: wantStream }),
       signal: ctrl.signal
     })
   } catch (e) {
@@ -42,7 +54,11 @@ export default async function handler(req, res) {
   if (!upstream.ok) {
     const txt = await upstream.text()
     let msg = txt.slice(0, 500)
-    try { const j = JSON.parse(txt); msg = j.error?.message || j.message || msg } catch { /* keep raw */ }
+    if (/^\s*<(!doctype|html)/i.test(txt)) {
+      msg = `The provider returned a web page (HTTP ${upstream.status}) instead of an API response from ${base}/chat/completions. AI_BASE_URL is probably wrong: it must be the API endpoint from the provider's docs (usually ending in /v1), not the website, and must not already end with /chat/completions.`
+    } else {
+      try { const j = JSON.parse(txt); msg = j.error?.message || j.message || msg } catch { /* keep raw */ }
+    }
     return bad(res, upstream.status, msg || 'Provider error')
   }
 

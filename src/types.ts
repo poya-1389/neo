@@ -1,5 +1,5 @@
 export type Lang = 'fa' | 'en'
-export type Theme = 'dark-emerald' | 'light-emerald' | 'midnight-indigo'
+export type Theme = 'dark' | 'light'
 export type Page = 'chat' | 'agent' | 'history' | 'models' | 'prompts' | 'settings' | 'role' | 'about'
 
 export interface Attachment {
