@@ -5,6 +5,7 @@ const SKIP = /embed|whisper|tts|moderation|dall-e|davinci|babbage|transcribe|ima
 export default async function handler(req, res) {
   if (!(await guard(req, res, 'GET'))) return
 
+  const key = process.env.AI_API_KEY
   const base = (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '')
   try {
     const r = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${key}` } })
@@ -32,7 +33,7 @@ export default async function handler(req, res) {
     // Optional fixed list from env (AI_MODELS=id1,id2,...) for providers whose /models endpoint is empty
     const manual = (process.env.AI_MODELS || '').split(/[,\n]/).map((x) => x.trim()).filter((x) => x && x.length <= 120)
     for (const id of manual) if (!models.some((m) => m.id === id)) models.push({ id, name: id, provider, manual: true })
-    res.setHeader('Cache-Control', 's-maxage=60')
+    res.setHeader('Cache-Control', 'no-store')
     return res.status(200).json({ models, features: { search: !!process.env.TAVILY_API_KEY } })
   } catch (e) {
     return res.status(502).json({ error: 'Could not reach the AI provider: ' + e.message })

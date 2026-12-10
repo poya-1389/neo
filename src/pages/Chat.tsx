@@ -10,7 +10,7 @@ import { TypingHeading } from '../components/TypingHeading'
 import { Message } from '../components/Message'
 import { Composer } from '../components/Composer'
 
-function apply(m: Msg, e: any): Msg {
+function apply(m: Msg, e: any, t: (k: string) => string): Msg {
   switch (e.type) {
     case 'step': {
       const a = [...(m.activity || [])]; const i = a.findIndex((x) => x.id === e.id)
@@ -23,7 +23,7 @@ function apply(m: Msg, e: any): Msg {
     case 'delta': return { ...m, content: m.content + e.text }
     case 'notice': return { ...m, notice: e.code }
     case 'finish': return e.reason === 'length' ? { ...m, cut: true } : m
-    case 'error': return { ...m, error: e.message }
+    case 'error': { const k = 'e_' + e.code; const v = e.code ? t(k) : k; return { ...m, error: e.code && v !== k ? v : e.message } }
     default: return m
   }
 }
@@ -49,13 +49,24 @@ export default function Chat() {
     if (!s.model) { patchMsg(cid, aid, (m) => ({ ...m, error: t('noModel') })); setBusy(false); return }
     const ctrl = new AbortController(); abort.current = ctrl
     const m2 = mode === 'agent' ? 'agent' : webSearch && features.search ? 'search' : 'chat'
-    let done = false
+    let done = false; let got = false
+    const blank = () => patchMsg(cid, aid, (m) => ({ ...m, content: '', activity: undefined, sources: undefined, gallery: undefined, notice: undefined, error: undefined, cut: undefined }))
     try {
-      await streamAgent({ messages: toApi(history), s, mode: m2, signal: ctrl.signal, onEvent: (e) => { if (e.type === 'done') done = true; patchMsg(cid, aid, (m) => apply(m, e)) } })
+      for (let attempt = 0; attempt < 2; attempt++) {
+        done = false; got = false
+        try {
+          await streamAgent({ messages: toApi(history), s, mode: m2, signal: ctrl.signal, onEvent: (e) => { if (e.type === 'done') done = true; if (e.type === 'delta' || e.type === 'error') got = true; patchMsg(cid, aid, (m) => apply(m, e, t)) } })
+        } catch (e) {
+          if (ctrl.signal.aborted || !(e instanceof TypeError) || attempt === 1) throw e // only silent-retry real network failures
+          blank(); await new Promise((r) => setTimeout(r, 800)); continue
+        }
+        if (ctrl.signal.aborted || done || got || attempt === 1) break
+        blank() // the stream ended with nothing at all: try once more automatically
+      }
       if (!ctrl.signal.aborted) patchMsg(cid, aid, (m) => (m.error ? m : !done ? (m.content ? { ...m, cut: true } : { ...m, error: t('connLost') }) : !m.content ? { ...m, error: t('emptyResp') } : m))
     } catch (e) {
       const msg = (e as Error).message
-      if ((e as Error).name !== 'AbortError') patchMsg(cid, aid, (m) => ({ ...m, error: msg === 'login_required' ? t('sessionExpired') : msg }))
+      if ((e as Error).name !== 'AbortError') patchMsg(cid, aid, (m) => ({ ...m, error: msg === 'login_required' ? t('sessionExpired') : e instanceof TypeError ? t('connLost') : msg }))
     } finally { setBusy(false); abort.current = null }
   }, [s, t, setConvs, patchMsg, mode, webSearch, features])
 

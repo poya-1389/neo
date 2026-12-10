@@ -32,6 +32,24 @@ export function cleanMessages(raw) {
   for (const x of m) if (!ROLES.has(x.role) || !(typeof x.content === 'string' || Array.isArray(x.content))) return null
   return m
 }
+const sizeOf = (m) => (typeof m.content === 'string' ? m.content.length : (m.content || []).reduce((n, p) => n + (p?.type === 'text' ? String(p.text || '').length : 1500), 0))
+/** Keeps the newest messages that fit the character budget so long chats never overflow the model's context window. */
+export function fitMessages(messages, budget = parseInt(process.env.AI_CONTEXT_CHARS || '', 10) || 150000) {
+  const out = []; let total = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const sz = sizeOf(messages[i])
+    if (out.length && total + sz > budget) break
+    out.unshift(messages[i]); total += sz
+  }
+  const last = out[out.length - 1]
+  if (sizeOf(last) > budget) {
+    const cut = (t) => String(t).slice(0, budget) + '\n[...truncated: the message was too long]'
+    out[out.length - 1] = typeof last.content === 'string' ? { ...last, content: cut(last.content) } : { ...last, content: last.content.map((p) => (p?.type === 'text' ? { ...p, text: cut(p.text) } : p)) }
+  }
+  while (out.length > 1 && out[0].role !== 'user') out.shift()
+  return out
+}
+
 export const modelOf = (b) => (typeof b.model === 'string' && b.model && b.model.length <= 120 ? b.model : null)
 export const tempOf = (b) => (typeof b.temperature === 'number' && b.temperature >= 0 && b.temperature <= 2 ? b.temperature : 0.7)
 export const textOf = (c) => (typeof c === 'string' ? c : (c || []).filter((p) => p?.type === 'text').map((p) => p.text).join(' '))
@@ -69,14 +87,25 @@ export async function tavily(query, images) {
 
 const CONTINUE = 'Continue exactly from where your previous message stopped. Output only the continuation: no greeting, no repetition, no explanation. If you were inside a code block, keep writing the code without opening a new code fence, and close the fence when the file is complete.'
 
+async function openStream({ model, temperature, msgs, tok, signal }) {
+  let t = tok
+  for (;;) {
+    const up = await provider({ model, temperature, max_tokens: t, stream: true, messages: msgs }, signal)
+    if (up.ok) return up
+    const txt = await failure(up)
+    const sizeIssue = up.status === 400 && /max.?(completion.?)?tokens|context|too long|too large|exceed|length/i.test(txt)
+    if (sizeIssue && t > 1024) { t = Math.max(1024, Math.floor(t / 2)); continue }
+    throw Object.assign(new Error(txt), { code: sizeIssue ? 'context' : 'provider_error' })
+  }
+}
+
 /** Streams the final answer. Handles reasoning-only streams, non-streaming fallbacks and automatic continuation when the output limit is hit. */
 export async function streamAnswer({ model, temperature, system, messages, send, signal }) {
-  let full = ''; let loops = 0
+  let full = ''; let loops = 0; let budget = maxTokens(); let boosted = false
   for (;;) {
     const cont = full.length > 0
     const msgs = [{ role: 'system', content: system }, ...messages, ...(cont ? [{ role: 'assistant', content: full }, { role: 'user', content: CONTINUE }] : [])]
-    const up = await provider({ model, temperature, max_tokens: maxTokens(), stream: true, messages: msgs }, signal)
-    if (!up.ok) throw new Error(await failure(up))
+    const up = await openStream({ model, temperature, msgs, tok: budget, signal })
     const reader = up.body.getReader(); const dec = new TextDecoder(); let buf = ''; let finish = ''; let added = 0; let head = ''; let headDone = !cont; let lastThink = 0
     const emit = (c) => { full += c; added += c.length; send({ type: 'delta', text: c }) }
     const push = (c) => {
@@ -93,6 +122,7 @@ export async function streamAnswer({ model, temperature, system, messages, send,
         const l = ln.trim(); if (!l.startsWith('data:')) continue
         const d = l.slice(5).trim(); if (d === '[DONE]') continue
         let j; try { j = JSON.parse(d) } catch { continue }
+        if (j.error) throw Object.assign(new Error(j.error.message || 'Provider error'), { code: 'provider_error' })
         const ch = j.choices?.[0]; if (!ch) continue
         const c = ch.delta?.content ?? (typeof ch.message?.content === 'string' ? ch.message.content : '')
         if (c) push(c)
@@ -102,9 +132,13 @@ export async function streamAnswer({ model, temperature, system, messages, send,
     }
     if (!headDone && head) { const open = (full.match(/```/g) || []).length % 2 === 1; emit(open ? head.replace(/^\s*```[\w-]*\n/, '') : head) }
     if (!added && !cont) { // some providers return nothing when streaming: retry once without streaming
-      const r2 = await provider({ model, temperature, max_tokens: maxTokens(), stream: false, messages: msgs }, signal)
-      if (r2.ok) { const jj = await r2.json(); const t = jj.choices?.[0]?.message?.content; if (typeof t === 'string' && t) { emit(t); finish = jj.choices[0].finish_reason || 'stop' } }
+      try {
+        const r2 = await provider({ model, temperature, max_tokens: budget, stream: false, messages: msgs }, signal)
+        if (r2.ok) { const jj = await r2.json(); const t = jj.choices?.[0]?.message?.content; if (typeof t === 'string' && t) { emit(t); finish = jj.choices[0].finish_reason || 'stop' } }
+      } catch (e) { if (signal?.aborted) throw e }
     }
+    if (!added && finish === 'length' && !boosted && budget < 32000) { boosted = true; budget = Math.min(32000, budget * 2); continue } // reasoning used the whole budget
+    if (!added && !full) throw Object.assign(new Error('empty'), { code: finish === 'length' ? 'empty_length' : finish === 'content_filter' ? 'empty_filter' : 'empty' })
     if (finish === 'length' && added > 0 && loops < 3) { loops++; send({ type: 'continuing' }); continue }
     return { finish, full }
   }

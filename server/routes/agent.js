@@ -1,16 +1,18 @@
 import { AGENT_SYSTEM_PROMPT, CORE_SYSTEM_PROMPT, SEARCH_RULES } from '../ai/system-prompt.js'
-import { guard, cleanMessages, modelOf, tempOf, textOf, context, provider, failure, searchEnabled, tavily, streamAnswer } from '../lib.js'
+import { guard, cleanMessages, fitMessages, modelOf, tempOf, textOf, context, provider, failure, searchEnabled, tavily, streamAnswer } from '../lib.js'
 
 // One pipeline for every message. Modes: chat (no search) | search (planner decides) | agent (always researches).
 // Every event sent to the client corresponds to a real operation: a model call or a real web search request.
 export default async function handler(req, res) {
   if (!(await guard(req, res, 'POST'))) return
   const b = req.body && typeof req.body === 'object' ? req.body : {}
-  const messages = cleanMessages(b.messages); const model = modelOf(b)
-  if (!messages || !model) return res.status(400).json({ error: 'Invalid request.' })
+  const cleaned = cleanMessages(b.messages); const model = modelOf(b)
+  if (!cleaned || !model) return res.status(400).json({ error: 'Invalid request.' })
+  const messages = fitMessages(cleaned)
   const mode = b.mode === 'agent' ? 'agent' : b.mode === 'search' ? 'search' : 'chat'
   const ctrl = new AbortController(); res.on('close', () => ctrl.abort())
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' })
+  const ka = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n') }, 8000)
   const send = (o) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(o)}\n\n`) }
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')
   const goal = textOf(lastUser?.content).slice(0, 1500)
@@ -72,6 +74,6 @@ export default async function handler(req, res) {
     send({ type: 'step', id: 'answer', status: 'done' })
     send({ type: 'finish', reason: finish }); send({ type: 'done' })
   } catch (e) {
-    if (!ctrl.signal.aborted) send({ type: 'error', message: e.message || 'Unexpected error' })
-  } finally { res.end() }
+    if (!ctrl.signal.aborted) send({ type: 'error', code: e.code, message: e.message || 'Unexpected error' })
+  } finally { clearInterval(ka); res.end() }
 }
