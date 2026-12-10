@@ -2,7 +2,10 @@ const TEXT_EXT = ['txt', 'md', 'csv', 'json', 'js', 'jsx', 'ts', 'tsx', 'py', 'h
 export const ACCEPT = '.pdf,.txt,.md,.docx,.csv,.json,.js,.jsx,.ts,.tsx,.py,.html,.css,image/*'
 export const ext = (n: string) => (n.split('.').pop() || '').toLowerCase()
 export const fmtSize = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`)
-export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
+export const uid = (): string => {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16) })
+}
 
 function readFile(file: File, mode: 'text' | 'buffer' | 'url', onProgress: (p: number) => void): Promise<any> {
   return new Promise((res, rej) => {

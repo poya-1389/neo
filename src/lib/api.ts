@@ -14,7 +14,11 @@ const headers = (): HeadersInit => {
   return h
 }
 async function errMsg(r: Response) {
-  try { const j = await r.json(); return j.error?.message || j.error || `HTTP ${r.status}` } catch { return `HTTP ${r.status}` }
+  try {
+    const j = await r.json(); const e = j.error?.message || j.error || `HTTP ${r.status}`
+    if (r.status === 401 && e === 'login_required') window.dispatchEvent(new Event('neo:unauthorized'))
+    return e
+  } catch { return `HTTP ${r.status}` }
 }
 const body = (s: Settings, extra: object) => JSON.stringify({ model: s.model, temperature: s.temperature, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, userName: s.userName, ...extra })
 
@@ -42,17 +46,7 @@ async function readSSE(r: Response, onData: (j: any) => void) {
 
 interface Base { messages: unknown[]; s: Settings; signal?: AbortSignal }
 
-export async function streamChat({ messages, s, signal, onDelta, onFinish }: Base & { onDelta: (d: string) => void; onFinish?: (reason: string) => void }) {
-  const r = await fetch('/api/chat', { method: 'POST', headers: headers(), signal, body: body(s, { messages, stream: true }) })
-  if (!r.ok) throw new Error(await errMsg(r))
-  await readSSE(r, (j) => {
-    if (j.error) throw new Error(j.error.message || 'Provider error')
-    const c = j.choices?.[0]?.delta?.content; if (c) onDelta(c)
-    const fr = j.choices?.[0]?.finish_reason; if (fr) onFinish?.(fr)
-  })
-}
-
-export async function streamAgent({ messages, s, mode, signal, onEvent }: Base & { mode: 'agent' | 'search'; onEvent: (e: any) => void }) {
+export async function streamAgent({ messages, s, mode, signal, onEvent }: Base & { mode: 'agent' | 'search' | 'chat'; onEvent: (e: any) => void }) {
   const r = await fetch('/api/agent', { method: 'POST', headers: headers(), signal, body: body(s, { messages, mode }) })
   if (!r.ok) throw new Error(await errMsg(r))
   await readSSE(r, onEvent)

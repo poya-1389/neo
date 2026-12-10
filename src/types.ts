@@ -12,7 +12,7 @@ export interface Msg {
   id: string; role: 'user' | 'assistant'; content: string; ts: number
   files?: FileRef[]; fileContext?: string; images?: string[]
   feedback?: 'up' | 'down'; error?: string
-  activity?: Step[]; sources?: Source[]; notice?: string; cut?: boolean
+  activity?: Step[]; sources?: Source[]; notice?: string; cut?: boolean; gallery?: string[]
 }
 export interface Step { id: string; label?: 'plan' | 'search' | 'answer'; status: 'running' | 'done' | 'error'; detail?: string; count?: number }
 export interface Source { n: number; title: string; url: string }

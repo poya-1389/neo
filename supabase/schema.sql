@@ -1,0 +1,56 @@
+-- Neo Ai — database schema (run once in Supabase → SQL Editor)
+-- Accounts are handled by the app's own secure server (username + scrypt-hashed password + HttpOnly session cookies).
+-- The browser NEVER talks to the database. Row Level Security is enabled with no policies, so the public (anon/authenticated)
+-- API keys can read or write nothing; only the server's service-role key can access these tables.
+
+create extension if not exists pgcrypto;
+
+create table if not exists public.users (
+  id uuid primary key default gen_random_uuid(),
+  username text not null unique check (username ~ '^[a-z0-9_.]{3,24}$'),
+  display_name text not null check (char_length(display_name) between 1 and 40),
+  birth_date date not null,
+  password_hash text not null,
+  failed_count int not null default 0,
+  locked_until timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  token_hash text not null unique,
+  user_agent text,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+create index if not exists sessions_user_idx on public.sessions(user_id);
+
+create table if not exists public.conversations (
+  id uuid primary key,
+  user_id uuid not null references public.users(id) on delete cascade,
+  title text not null check (char_length(title) <= 120),
+  pinned boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists conversations_user_idx on public.conversations(user_id, updated_at desc);
+
+create table if not exists public.messages (
+  id uuid not null,
+  conversation_id uuid not null references public.conversations(id) on delete cascade,
+  user_id uuid not null references public.users(id) on delete cascade,
+  role text not null check (role in ('user','assistant')),
+  content text not null default '',
+  meta jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  primary key (conversation_id, id)
+);
+create index if not exists messages_user_idx on public.messages(user_id, conversation_id, created_at);
+
+alter table public.users enable row level security;
+alter table public.sessions enable row level security;
+alter table public.conversations enable row level security;
+alter table public.messages enable row level security;
+
+revoke all on public.users, public.sessions, public.conversations, public.messages from anon, authenticated;

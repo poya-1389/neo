@@ -5,6 +5,7 @@ import { useApp } from '../store'
 import type { Page } from '../types'
 import { Brand, Logo } from './Logo'
 import { ConvRow } from './ConvRow'
+import { ProfileMenu } from './ProfileMenu'
 
 function Nav({ icon, label, page, collapsed }: { icon: ReactNode; label: string; page: Page; collapsed: boolean }) {
   const { page: cur, go } = useApp()
@@ -45,10 +46,7 @@ function Body({ collapsed }: { collapsed: boolean }) {
         <Nav collapsed={collapsed} page="settings" label={t('settings')} icon={<Cog size={ic} />} />
         <Nav collapsed={collapsed} page="about" label={t('about')} icon={<Info size={ic} />} />
       </div>
-      <div className={`flex items-center gap-3 rounded-xl bg-elev/60 p-2 ${collapsed ? 'justify-center' : ''}`}>
-        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-indigod font-semibold text-mint">{(s.userName || 'N')[0].toUpperCase()}</div>
-        {!collapsed && <div className="min-w-0 text-sm"><div className="truncate font-medium" dir="auto">{s.userName || t('you')}</div><div className="flex items-center gap-1 text-xs text-muted"><Sparkles size={11} />Neo Ai</div></div>}
-      </div>
+      <ProfileMenu collapsed={collapsed} />
     </div>
   )
 }

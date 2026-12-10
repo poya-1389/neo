@@ -1,11 +1,9 @@
+import { guard } from '../server/lib.js'
+
 const SKIP = /embed|whisper|tts|moderation|dall-e|davinci|babbage|transcribe|image|realtime|audio/i
 
 export default async function handler(req, res) {
-  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
-  const key = process.env.AI_API_KEY
-  if (!key) return res.status(500).json({ error: 'AI_API_KEY is not configured on the server.' })
-  const code = process.env.ACCESS_CODE
-  if (code && req.headers['x-access-code'] !== code) return res.status(401).json({ error: 'Invalid or missing access code.' })
+  if (!(await guard(req, res, 'GET'))) return
 
   const base = (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '')
   try {

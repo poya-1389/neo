@@ -3,7 +3,7 @@ import { motion } from 'framer-motion'
 import { Code2, FileSearch, Lightbulb, PenLine } from 'lucide-react'
 import type { Attachment, Conv, Msg, Step } from '../types'
 import { useApp } from '../store'
-import { streamAgent, streamChat, toApi } from '../lib/api'
+import { streamAgent, toApi } from '../lib/api'
 import { uid } from '../lib/files'
 import { Mira } from '../components/Mira'
 import { TypingHeading } from '../components/TypingHeading'
@@ -18,6 +18,7 @@ function apply(m: Msg, e: any): Msg {
       if (i >= 0) a[i] = st; else a.push(st)
       return { ...m, activity: a }
     }
+    case 'images': return { ...m, gallery: [...(m.gallery || []), ...e.items] }
     case 'sources': return { ...m, sources: [...(m.sources || []), ...e.items] }
     case 'delta': return { ...m, content: m.content + e.text }
     case 'notice': return { ...m, notice: e.code }
@@ -47,13 +48,14 @@ export default function Chat() {
     setBusy(true); stick.current = true
     if (!s.model) { patchMsg(cid, aid, (m) => ({ ...m, error: t('noModel') })); setBusy(false); return }
     const ctrl = new AbortController(); abort.current = ctrl
-    const agentic = mode === 'agent' || (webSearch && features.search)
+    const m2 = mode === 'agent' ? 'agent' : webSearch && features.search ? 'search' : 'chat'
+    let done = false
     try {
-      if (agentic) await streamAgent({ messages: toApi(history), s, mode: mode === 'agent' ? 'agent' : 'search', signal: ctrl.signal, onEvent: (e) => patchMsg(cid, aid, (m) => apply(m, e)) })
-      else await streamChat({ messages: toApi(history), s, signal: ctrl.signal, onDelta: (d) => patchMsg(cid, aid, (m) => ({ ...m, content: m.content + d })), onFinish: (r) => r === 'length' && patchMsg(cid, aid, (m) => ({ ...m, cut: true })) })
-      if (!ctrl.signal.aborted) patchMsg(cid, aid, (m) => (!m.content && !m.error ? { ...m, error: t('emptyResp') } : m))
+      await streamAgent({ messages: toApi(history), s, mode: m2, signal: ctrl.signal, onEvent: (e) => { if (e.type === 'done') done = true; patchMsg(cid, aid, (m) => apply(m, e)) } })
+      if (!ctrl.signal.aborted) patchMsg(cid, aid, (m) => (m.error ? m : !done ? (m.content ? { ...m, cut: true } : { ...m, error: t('connLost') }) : !m.content ? { ...m, error: t('emptyResp') } : m))
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') patchMsg(cid, aid, (m) => ({ ...m, error: (e as Error).message }))
+      const msg = (e as Error).message
+      if ((e as Error).name !== 'AbortError') patchMsg(cid, aid, (m) => ({ ...m, error: msg === 'login_required' ? t('sessionExpired') : msg }))
     } finally { setBusy(false); abort.current = null }
   }, [s, t, setConvs, patchMsg, mode, webSearch, features])
 

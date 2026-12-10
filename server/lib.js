@@ -1,14 +1,22 @@
 // Shared server helpers (used by api/chat.js, api/agent.js, api/models.js)
+import { dbConfigured } from './db.js'
+import { currentUser } from './auth.js'
+
 const ROLES = new Set(['user', 'assistant'])
 const hits = new Map() // best-effort per-instance limiter
 
-export function guard(req, res, method) {
+export async function guard(req, res, method) {
   if (req.method !== method) { res.status(405).json({ error: 'Method not allowed' }); return false }
   if (!process.env.AI_API_KEY) { res.status(500).json({ error: 'AI_API_KEY is not configured on the server.' }); return false }
   const code = process.env.ACCESS_CODE
   if (code && req.headers['x-access-code'] !== code) { res.status(401).json({ error: 'Invalid or missing access code.' }); return false }
-  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim()
-  const now = Date.now(); const a = (hits.get(ip) || []).filter((t) => now - t < 60000); a.push(now); hits.set(ip, a)
+  let who = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim()
+  if (dbConfigured()) {
+    let u = null; try { u = await currentUser(req) } catch { res.status(503).json({ error: 'Service temporarily unavailable.' }); return false }
+    if (!u) { res.status(401).json({ error: 'login_required' }); return false }
+    who = u.id
+  }
+  const now = Date.now(); const a = (hits.get(who) || []).filter((t) => now - t < 60000); a.push(now); hits.set(who, a)
   if (hits.size > 5000) hits.clear()
   if (a.length > 40) { res.status(429).json({ error: 'Too many requests. Please wait a moment.' }); return false }
   return true
@@ -45,12 +53,59 @@ export async function failure(up) {
   try { const j = JSON.parse(txt); return j.error?.message || j.message || txt.slice(0, 400) } catch { return txt.slice(0, 400) || 'Provider error' }
 }
 
-export async function tavily(query) {
+export async function tavily(query, images) {
   const r = await fetch('https://api.tavily.com/search', {
     method: 'POST', headers: { Authorization: `Bearer ${process.env.TAVILY_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: String(query).slice(0, 300), max_results: 5, search_depth: 'basic' }), signal: AbortSignal.timeout(15000)
+    body: JSON.stringify({ query: String(query).slice(0, 300), max_results: 6, search_depth: 'basic', include_answer: 'basic', include_images: !!images }), signal: AbortSignal.timeout(20000)
   })
   if (!r.ok) throw new Error(`Search failed (HTTP ${r.status})`)
   const j = await r.json()
-  return (j.results || []).map((x) => ({ title: String(x.title || '').slice(0, 160), url: String(x.url || ''), snippet: String(x.content || '').slice(0, 700) })).filter((x) => /^https?:\/\//.test(x.url))
+  return {
+    answer: typeof j.answer === 'string' ? j.answer.slice(0, 800) : '',
+    results: (j.results || []).map((x) => ({ title: String(x.title || '').slice(0, 160), url: String(x.url || ''), snippet: String(x.content || '').slice(0, 800) })).filter((x) => /^https?:\/\//.test(x.url)),
+    images: (j.images || []).map((x) => (typeof x === 'string' ? x : x?.url)).filter((x) => typeof x === 'string' && /^https:\/\//.test(x)).slice(0, 6)
+  }
+}
+
+const CONTINUE = 'Continue exactly from where your previous message stopped. Output only the continuation: no greeting, no repetition, no explanation. If you were inside a code block, keep writing the code without opening a new code fence, and close the fence when the file is complete.'
+
+/** Streams the final answer. Handles reasoning-only streams, non-streaming fallbacks and automatic continuation when the output limit is hit. */
+export async function streamAnswer({ model, temperature, system, messages, send, signal }) {
+  let full = ''; let loops = 0
+  for (;;) {
+    const cont = full.length > 0
+    const msgs = [{ role: 'system', content: system }, ...messages, ...(cont ? [{ role: 'assistant', content: full }, { role: 'user', content: CONTINUE }] : [])]
+    const up = await provider({ model, temperature, max_tokens: maxTokens(), stream: true, messages: msgs }, signal)
+    if (!up.ok) throw new Error(await failure(up))
+    const reader = up.body.getReader(); const dec = new TextDecoder(); let buf = ''; let finish = ''; let added = 0; let head = ''; let headDone = !cont; let lastThink = 0
+    const emit = (c) => { full += c; added += c.length; send({ type: 'delta', text: c }) }
+    const push = (c) => {
+      if (headDone) return emit(c)
+      head += c; if (head.length < 40) return
+      headDone = true
+      const open = (full.match(/```/g) || []).length % 2 === 1
+      emit(open ? head.replace(/^\s*```[\w-]*\n/, '') : head); head = ''
+    }
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break
+      buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop() || ''
+      for (const ln of lines) {
+        const l = ln.trim(); if (!l.startsWith('data:')) continue
+        const d = l.slice(5).trim(); if (d === '[DONE]') continue
+        let j; try { j = JSON.parse(d) } catch { continue }
+        const ch = j.choices?.[0]; if (!ch) continue
+        const c = ch.delta?.content ?? (typeof ch.message?.content === 'string' ? ch.message.content : '')
+        if (c) push(c)
+        else if ((ch.delta?.reasoning_content || ch.delta?.reasoning) && Date.now() - lastThink > 2500) { lastThink = Date.now(); send({ type: 'thinking' }) }
+        if (ch.finish_reason) finish = ch.finish_reason
+      }
+    }
+    if (!headDone && head) { const open = (full.match(/```/g) || []).length % 2 === 1; emit(open ? head.replace(/^\s*```[\w-]*\n/, '') : head) }
+    if (!added && !cont) { // some providers return nothing when streaming: retry once without streaming
+      const r2 = await provider({ model, temperature, max_tokens: maxTokens(), stream: false, messages: msgs }, signal)
+      if (r2.ok) { const jj = await r2.json(); const t = jj.choices?.[0]?.message?.content; if (typeof t === 'string' && t) { emit(t); finish = jj.choices[0].finish_reason || 'stop' } }
+    }
+    if (finish === 'length' && added > 0 && loops < 3) { loops++; send({ type: 'continuing' }); continue }
+    return { finish, full }
+  }
 }

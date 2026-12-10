@@ -7,7 +7,6 @@ import { Check, FileText, Image as Img, Pencil, RefreshCw, ThumbsDown, ThumbsUp,
 import type { Msg } from '../types'
 import { useApp } from '../store'
 import { Logo } from './Logo'
-import { Mira } from './Mira'
 import { Activity } from './Activity'
 import { Artifact } from './Artifact'
 import { CopyBtn, timeFmt } from './ui'
@@ -31,6 +30,12 @@ export function Markdown({ text, streaming = false }: { text: string; streaming?
   const components = useMemo(() => ({
     pre: ({ children }: { children?: ReactNode }) => <CodeBlock streaming={streaming}>{children}</CodeBlock>,
     table: ({ children }: { children?: ReactNode }) => <div className="tw"><table>{children}</table></div>,
+    code: ({ className, children }: { className?: string; children?: ReactNode }) => {
+      const txt = textOf(children).trim()
+      if (!className && /^(#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|rgba?\([^)]{5,40}\)|hsla?\([^)]{5,40}\))$/i.test(txt))
+        return <code><span className="me-1.5 inline-block h-3 w-3 rounded-full border border-white/30 align-[-1px]" style={{ background: txt }} />{children}</code>
+      return <code className={className}>{children}</code>
+    },
     a: ({ href, children }: { href?: string; children?: ReactNode }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
   }), [streaming])
   return (
@@ -68,6 +73,7 @@ export function Message({ m, streaming, isLast, onRegen, onEdit, onFeedback, bus
           </div>
         ) : user ? <div className="whitespace-pre-wrap break-words leading-7" dir="auto">{m.content}</div>
           : m.content ? <Markdown text={body} streaming={streaming} /> : streaming && !m.activity?.length ? <Thinking /> : null}
+        {m.gallery && m.gallery.length > 0 && <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.gallery.map((u) => <Thumb key={u} src={u} />)}</div>}
         {m.sources && m.sources.length > 0 && (
           <div className="mt-3"><div className="mb-1.5 text-xs font-semibold text-muted">{t('sources')}</div>
             <div className="flex flex-wrap gap-1.5">{m.sources.map((x) => (
@@ -91,7 +97,12 @@ export function Message({ m, streaming, isLast, onRegen, onEdit, onFeedback, bus
     </motion.div>
   )
 }
+function Thumb({ src }: { src: string }) {
+  const [bad, setBad] = useState(false)
+  if (bad) return null
+  return <a href={src} target="_blank" rel="noopener noreferrer" className="shrink-0"><img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} className="h-28 w-40 rounded-xl border border-line object-cover transition hover:opacity-90" /></a>
+}
 export function Thinking() {
   const { t } = useApp()
-  return <div className="flex items-center gap-2 py-1 text-sm text-muted" aria-live="polite"><Mira name="thinking" size={40} />{t('thinking')}</div>
+  return <div className="flex items-center gap-2 py-1 text-sm text-muted" aria-live="polite"><span className="flex gap-1">{[0, 1, 2].map((i) => <span key={i} className="dot h-2 w-2 rounded-full bg-accent2" />)}</span>{t('thinking')}</div>
 }

@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { AlertCircle, CheckCircle2, ChevronDown, ListChecks, Loader2, PenLine, Search } from 'lucide-react'
 import type { Step } from '../types'
 import { useApp } from '../store'
-import { Mira } from './Mira'
 
 const ICON = { plan: ListChecks, search: Search, answer: PenLine }
 const KEY = { plan: 'stepPlan', search: 'stepSearch', answer: 'stepAnswer' }
@@ -14,7 +13,7 @@ export function Activity({ steps, notice }: { steps?: Step[]; notice?: string })
   return (
     <div className="mb-3 overflow-hidden rounded-2xl border border-line bg-card/60">
       <button className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {running ? <Mira name="thinking" size={24} /> : <CheckCircle2 size={16} className="text-ok" />}
+        {running ? <Loader2 size={16} className="animate-spin text-accent2" /> : <CheckCircle2 size={16} className="text-ok" />}
         <span className="flex-1 font-medium">{running ? t(KEY[running.label || 'plan']) : t('activity')}</span>
         <ChevronDown size={15} className={`text-muted transition ${open ? 'rotate-180' : ''}`} />
       </button>

@@ -1,7 +1,6 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-@import 'highlight.js/styles/github-dark.css';
 
 :root, [data-theme='dark'] {
   --bg: 6 26 23; --bg2: 8 31 27; --card: 11 41 35; --elev: 16 55 45; --border: 28 69 58;
@@ -70,3 +69,8 @@ html[dir='rtl'] body { font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif;
 .surface, .glass { transition: border-color .2s ease; }
 details > summary::-webkit-details-marker { display: none; }
 details[open] { border-color: rgb(var(--accent) / .4); }
+
+.orb { position: fixed; border-radius: 9999px; filter: blur(80px); pointer-events: none; opacity: .35; animation: float 14s ease-in-out infinite; }
+.orb-a { width: 22rem; height: 22rem; background: rgb(var(--accent) / .45); top: -6rem; inset-inline-start: -6rem; }
+.orb-b { width: 20rem; height: 20rem; background: rgb(var(--indigo) / .45); bottom: -6rem; inset-inline-end: -5rem; animation-delay: -6s; }
+@keyframes float { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(2rem, 1.5rem, 0); } }

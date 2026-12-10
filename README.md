@@ -10,7 +10,9 @@ React + TypeScript + Vite + Tailwind + Framer Motion, deployed on Vercel. API ke
 | `AI_MODELS` | optional | Comma-separated model IDs when the provider's `/models` list is empty |
 | `AI_MAX_TOKENS` | optional | Max tokens per answer (default 8192) |
 | `TAVILY_API_KEY` | optional | Enables web search and Agent research |
-| `ACCESS_CODE` | recommended | Visitors must enter it once; protects your credit |
+| `SUPABASE_URL` | for accounts | Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | for accounts | Supabase **service_role** key (server only, secret) |
+| `ACCESS_CODE` | optional | Extra shared code; not needed once accounts are enabled |
 | `NEO_WEBSITE_URL`, `NEO_TELEGRAM_URL`, `NEO_INSTAGRAM_URL`, `NEO_X_URL`, `NEO_GITHUB_URL`, `NEO_YOUTUBE_URL`, `NEO_DISCORD_URL` | optional | Public links shown on the About page (only valid https URLs appear) |
 
 After changing variables: **Redeploy**.
@@ -33,3 +35,16 @@ Push to GitHub → Import in Vercel (Framework: Vite) → add the variables abov
 - "web page instead of an API response" → `AI_BASE_URL` is wrong (needs `/v1`).
 - Long answers cut off → raise `AI_MAX_TOKENS`; functions are allowed 60 s (`vercel.json`).
 - Web search button disabled → `TAVILY_API_KEY` missing.
+- Sign-in screen never appears → `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` missing (app runs in guest mode).
+- Registration says something went wrong → `schema.sql` not run, or wrong service_role key (check Vercel function logs).
+
+## Accounts & database (Supabase Free)
+1. Create a project at supabase.com (Free plan).
+2. SQL Editor → paste and run `supabase/schema.sql`.
+3. Project Settings → API: copy **Project URL** → `SUPABASE_URL`, and the **service_role** key → `SUPABASE_SERVICE_ROLE_KEY` (Vercel env, never in code or `VITE_`).
+4. Redeploy. Once both variables exist, sign-in is required and conversations are stored per account; without them the app runs without accounts.
+
+How it works: usernames + passwords are handled by Neo's own server (scrypt-hashed passwords, random session tokens stored hashed, HttpOnly/Secure/SameSite cookies, 5-failure lockout, rate limits). The browser never talks to the database; RLS is enabled with no policies, so public keys can access nothing. Up to 3 accounts can be signed in at once.
+
+## Delete these old files if they still exist in your repo
+`api/chat.ts`, `api/models.ts`, `api/chat.js`, `src/pages/Agent.tsx`
