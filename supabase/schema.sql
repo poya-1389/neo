@@ -54,3 +54,8 @@ alter table public.conversations enable row level security;
 alter table public.messages enable row level security;
 
 revoke all on public.users, public.sessions, public.conversations, public.messages from anon, authenticated;
+
+-- The server connects with the service_role key. Newer Supabase projects no longer grant table access to it automatically,
+-- so grant it explicitly (service_role bypasses RLS; anon/authenticated stay locked out above).
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.users, public.sessions, public.conversations, public.messages to service_role;
