@@ -22,11 +22,11 @@ async function errMsg(r: Response) {
 }
 const body = (s: Settings, extra: object) => JSON.stringify({ model: s.model, temperature: s.temperature, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, userName: s.userName, ...extra })
 
-export async function fetchModels(): Promise<{ models: ModelInfo[]; features: { search: boolean } }> {
+export async function fetchModels(): Promise<{ models: ModelInfo[]; features: { search: boolean; images: boolean } }> {
   const r = await fetch('/api/models', { headers: headers() })
   if (!r.ok) throw new Error(await errMsg(r))
   const j = await r.json()
-  return { models: j.models as ModelInfo[], features: { search: !!j.features?.search } }
+  return { models: j.models as ModelInfo[], features: { search: !!j.features?.search, images: !!j.features?.images } }
 }
 
 async function readSSE(r: Response, onData: (j: any) => void) {
@@ -50,4 +50,12 @@ export async function streamAgent({ messages, s, mode, signal, onEvent }: Base &
   const r = await fetch('/api/agent', { method: 'POST', headers: headers(), signal, body: body(s, { messages, mode }) })
   if (!r.ok) throw new Error(await errMsg(r))
   await readSSE(r, onEvent)
+}
+
+export class ApiError extends Error { constructor(public code: string, public mins?: number) { super(code) } }
+export async function generateImage(prompt: string, signal?: AbortSignal): Promise<string[]> {
+  const r = await fetch('/api/image', { method: 'POST', headers: headers(), signal, body: JSON.stringify({ prompt }) })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) { if (r.status === 401 && j.error === 'login_required') window.dispatchEvent(new Event('neo:unauthorized')); throw new ApiError(typeof j.error === 'string' ? j.error : 'image_failed', j.mins) }
+  return j.images as string[]
 }

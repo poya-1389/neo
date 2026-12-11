@@ -6,24 +6,23 @@ const ROLES = new Set(['user', 'assistant'])
 const hits = new Map() // best-effort per-instance limiter
 
 export async function guard(req, res, method) {
-  if (req.method !== method) { res.status(405).json({ error: 'Method not allowed' }); return false }
-  if (!process.env.AI_API_KEY) { res.status(500).json({ error: 'AI_API_KEY is not configured on the server.' }); return false }
+  if (req.method !== method) { res.status(405).json({ error: 'method' }); return false }
+  if (!process.env.AI_API_KEY) { res.status(500).json({ error: 'config' }); return false }
   const code = process.env.ACCESS_CODE
-  if (code && req.headers['x-access-code'] !== code) { res.status(401).json({ error: 'Invalid or missing access code.' }); return false }
+  if (code && req.headers['x-access-code'] !== code) { res.status(401).json({ error: 'access_code' }); return false }
   let who = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim()
   if (dbConfigured()) {
-    let u = null; try { u = await currentUser(req) } catch { res.status(503).json({ error: 'Service temporarily unavailable.' }); return false }
+    let u = null; try { u = await currentUser(req) } catch { res.status(503).json({ error: 'service' }); return false }
     if (!u) { res.status(401).json({ error: 'login_required' }); return false }
     who = u.id
   }
   const now = Date.now(); const a = (hits.get(who) || []).filter((t) => now - t < 60000); a.push(now); hits.set(who, a)
   if (hits.size > 5000) hits.clear()
-  if (a.length > 40) { res.status(429).json({ error: 'Too many requests. Please wait a moment.' }); return false }
+  if (a.length > 40) { res.status(429).json({ error: 'rate' }); return false }
   return true
 }
 export const base = () => (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '')
 export const maxTokens = () => { const n = parseInt(process.env.AI_MAX_TOKENS || '', 10); return n > 0 && n <= 64000 ? n : 8192 }
-export const searchEnabled = () => !!process.env.TAVILY_API_KEY
 
 export function cleanMessages(raw) {
   if (!Array.isArray(raw)) return null
@@ -34,12 +33,18 @@ export function cleanMessages(raw) {
 }
 const sizeOf = (m) => (typeof m.content === 'string' ? m.content.length : (m.content || []).reduce((n, p) => n + (p?.type === 'text' ? String(p.text || '').length : 1500), 0))
 /** Keeps the newest messages that fit the character budget so long chats never overflow the model's context window. */
-export function fitMessages(messages, budget = parseInt(process.env.AI_CONTEXT_CHARS || '', 10) || 150000) {
+export function fitMessages(messages, budget = parseInt(process.env.AI_CONTEXT_CHARS || '', 10) || 80000) {
+  // Older bulky messages are shortened first (file contents and long code), so follow-ups stay cheap and fast.
+  const last2 = messages.length - 2
+  const slim = messages.map((m, i) => {
+    if (i >= last2 || typeof m.content !== 'string' || m.content.length < 9000) return m
+    return { ...m, content: m.content.slice(0, 4500) + '\n[... shortened to save space ...]\n' + m.content.slice(-2500) }
+  })
   const out = []; let total = 0
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const sz = sizeOf(messages[i])
+  for (let i = slim.length - 1; i >= 0; i--) {
+    const sz = sizeOf(slim[i])
     if (out.length && total + sz > budget) break
-    out.unshift(messages[i]); total += sz
+    out.unshift(slim[i]); total += sz
   }
   const last = out[out.length - 1]
   if (sizeOf(last) > budget) {
@@ -65,24 +70,27 @@ export const provider = (body, signal) => fetch(`${base()}/chat/completions`, {
   method: 'POST', headers: { Authorization: `Bearer ${process.env.AI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal
 })
 
+export function classify(status, text) {
+  const t = String(text || '').toLowerCase()
+  if (/free usage|usage is used up|quota|insufficient|credit|billing|balance|exceeded your current|payment/.test(t)) { const m = /in (\d+)\s*min/.exec(t); return { code: 'quota', mins: m ? Number(m[1]) : undefined } }
+  if (status === 400 && /max.?(completion.?)?tokens|context|too long|too large|exceed|length/.test(t)) return { code: 'context' }
+  if (status === 429 || /rate.?limit|too many requests/.test(t)) return { code: 'rate' }
+  if (status === 401 || status === 403) return { code: 'provider_auth' }
+  if (status === 404 || /model.*(not found|does not exist|unavailable|not supported)/.test(t)) return { code: 'model_unavailable' }
+  if (/safety|content.?policy|content.?filter|moderation/.test(t)) return { code: 'filtered' }
+  if (status >= 500) return { code: 'provider_down' }
+  return { code: 'provider_error' }
+}
+/** Builds a sanitized error: the raw provider text is only logged on the server, never sent to users. */
+export async function providerError(up) {
+  const txt = await up.text(); console.error('provider error', up.status, txt.slice(0, 400))
+  const c = classify(up.status, txt); return Object.assign(new Error(c.code), c)
+}
+
 export async function failure(up) {
   const txt = await up.text()
   if (/^\s*<(!doctype|html)/i.test(txt)) return `The provider returned a web page (HTTP ${up.status}) instead of an API response. AI_BASE_URL is probably wrong: it must be the API endpoint (usually ending in /v1).`
   try { const j = JSON.parse(txt); return j.error?.message || j.message || txt.slice(0, 400) } catch { return txt.slice(0, 400) || 'Provider error' }
-}
-
-export async function tavily(query, images) {
-  const r = await fetch('https://api.tavily.com/search', {
-    method: 'POST', headers: { Authorization: `Bearer ${process.env.TAVILY_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query: String(query).slice(0, 300), max_results: 6, search_depth: 'basic', include_answer: 'basic', include_images: !!images }), signal: AbortSignal.timeout(20000)
-  })
-  if (!r.ok) throw new Error(`Search failed (HTTP ${r.status})`)
-  const j = await r.json()
-  return {
-    answer: typeof j.answer === 'string' ? j.answer.slice(0, 800) : '',
-    results: (j.results || []).map((x) => ({ title: String(x.title || '').slice(0, 160), url: String(x.url || ''), snippet: String(x.content || '').slice(0, 800) })).filter((x) => /^https?:\/\//.test(x.url)),
-    images: (j.images || []).map((x) => (typeof x === 'string' ? x : x?.url)).filter((x) => typeof x === 'string' && /^https:\/\//.test(x)).slice(0, 6)
-  }
 }
 
 const CONTINUE = 'Continue exactly from where your previous message stopped. Output only the continuation: no greeting, no repetition, no explanation. If you were inside a code block, keep writing the code without opening a new code fence, and close the fence when the file is complete.'
@@ -92,10 +100,9 @@ async function openStream({ model, temperature, msgs, tok, signal }) {
   for (;;) {
     const up = await provider({ model, temperature, max_tokens: t, stream: true, messages: msgs }, signal)
     if (up.ok) return up
-    const txt = await failure(up)
-    const sizeIssue = up.status === 400 && /max.?(completion.?)?tokens|context|too long|too large|exceed|length/i.test(txt)
-    if (sizeIssue && t > 1024) { t = Math.max(1024, Math.floor(t / 2)); continue }
-    throw Object.assign(new Error(txt), { code: sizeIssue ? 'context' : 'provider_error' })
+    const e = await providerError(up)
+    if (e.code === 'context' && t > 1024) { t = Math.max(1024, Math.floor(t / 2)); continue }
+    throw e
   }
 }
 
@@ -122,7 +129,7 @@ export async function streamAnswer({ model, temperature, system, messages, send,
         const l = ln.trim(); if (!l.startsWith('data:')) continue
         const d = l.slice(5).trim(); if (d === '[DONE]') continue
         let j; try { j = JSON.parse(d) } catch { continue }
-        if (j.error) throw Object.assign(new Error(j.error.message || 'Provider error'), { code: 'provider_error' })
+        if (j.error) { console.error('in-stream provider error', JSON.stringify(j.error).slice(0, 300)); throw Object.assign(new Error('provider_error'), classify(Number(j.error.code) || 0, JSON.stringify(j.error))) }
         const ch = j.choices?.[0]; if (!ch) continue
         const c = ch.delta?.content ?? (typeof ch.message?.content === 'string' ? ch.message.content : '')
         if (c) push(c)

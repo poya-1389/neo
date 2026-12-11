@@ -5,16 +5,16 @@ export type Page = 'chat' | 'agent' | 'history' | 'models' | 'prompts' | 'settin
 export interface Attachment {
   id: string; name: string; type: string; size: number
   status: 'uploading' | 'ready' | 'error'; progress: number
-  kind: 'text' | 'image'; content?: string; truncated?: boolean; error?: string
+  kind: 'text' | 'image'; content?: string; truncated?: boolean; error?: string; fs?: Record<string, string>
 }
 export interface FileRef { id: string; name: string; type: string; size: number; kind: 'text' | 'image' }
 export interface Msg {
   id: string; role: 'user' | 'assistant'; content: string; ts: number
   files?: FileRef[]; fileContext?: string; images?: string[]
   feedback?: 'up' | 'down'; error?: string
-  activity?: Step[]; sources?: Source[]; notice?: string; cut?: boolean; gallery?: string[]
+  activity?: Step[]; sources?: Source[]; notice?: string; cut?: boolean; gallery?: string[]; generated?: string[]; prompt?: string
 }
-export interface Step { id: string; label?: 'plan' | 'search' | 'answer'; status: 'running' | 'done' | 'error'; detail?: string; count?: number }
+export interface Step { id: string; label?: 'plan' | 'search' | 'answer' | 'weather' | 'time' | 'currency' | 'wiki' | 'read' | 'calc' | 'image'; status: 'running' | 'done' | 'error'; detail?: string; count?: number }
 export interface Source { n: number; title: string; url: string }
 export interface Conv { id: string; title: string; pinned: boolean; updated: number; msgs: Msg[] }
 export interface ModelInfo { id: string; name: string; provider: string; owner?: string; description?: string; context?: number; manual?: boolean }

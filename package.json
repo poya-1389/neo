@@ -14,13 +14,15 @@
     "highlight.js": "^11.10.0",
     "lottie-react": "^2.4.0",
     "lucide-react": "^0.441.0",
+    "jszip": "^3.10.1",
     "mammoth": "^1.8.0",
     "pdfjs-dist": "^4.6.82",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "^9.0.1",
     "rehype-highlight": "^7.0.0",
-    "remark-gfm": "^4.0.0"
+    "remark-gfm": "^4.0.0",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/react": "^18.3.5",

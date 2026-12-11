@@ -9,7 +9,9 @@ React + TypeScript + Vite + Tailwind + Framer Motion, deployed on Vercel. API ke
 | `AI_BASE_URL` | yes | OpenAI-compatible endpoint, ending in `/v1` |
 | `AI_MODELS` | optional | Comma-separated model IDs when the provider's `/models` list is empty |
 | `AI_MAX_TOKENS` | optional | Max tokens per answer (default 8192) |
-| `TAVILY_API_KEY` | optional | Enables web search and Agent research |
+| `TAVILY_API_KEY` | optional | Enables general web search + page reading. Weather, time, currency, Wikipedia and calculator work without it |
+| `AI_IMAGE_MODEL` | optional | Enables image creation (OpenAI-compatible `/images/generations`); optional `AI_IMAGE_BASE_URL`, `AI_IMAGE_API_KEY` |
+| `AI_CONTEXT_CHARS` | optional | Max history characters per request (default 80000) |
 | `SUPABASE_URL` | for accounts | Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | for accounts | Supabase **service_role** key (server only, secret) |
 | `ACCESS_CODE` | optional | Extra shared code; not needed once accounts are enabled |
@@ -48,3 +50,12 @@ How it works: usernames + passwords are handled by Neo's own server (scrypt-hash
 
 ## Delete these old files if they still exist in your repo
 `api/chat.ts`, `api/models.ts`, `api/chat.js`, `src/pages/Agent.tsx`
+
+## What the Agent uses
+Best source first, fallback only if empty: weather (Open-Meteo), time, currency (reference rates), Wikipedia, web search (Tavily), page reader (Tavily Extract), calculator. At most 5 sources (8 in Agent).
+
+## Files
+244 extensions, content-sniffed (the extension alone is never trusted): text/code/config, PDF, Word, Excel/ODS, PowerPoint, OpenDocument, EPUB, RTF, notebooks, ZIP-family archives (jar, mcpack, mcaddon, mrpack, apk, whl…) with Minecraft mod/plugin/pack detection, NBT (.nbt .dat .schem .litematic), gzip, images.
+
+## Running code
+JavaScript and Python run in the user's browser (Web Worker / Pyodide from jsDelivr) — never on the server. The Neo Terminal works on attached files.

@@ -3,14 +3,16 @@ import { motion } from 'framer-motion'
 import { Code2, FileSearch, Lightbulb, PenLine } from 'lucide-react'
 import type { Attachment, Conv, Msg, Step } from '../types'
 import { useApp } from '../store'
-import { streamAgent, toApi } from '../lib/api'
+import { ApiError, generateImage, streamAgent, toApi } from '../lib/api'
 import { uid } from '../lib/files'
 import { Mira } from '../components/Mira'
 import { TypingHeading } from '../components/TypingHeading'
 import { Message } from '../components/Message'
 import { Composer } from '../components/Composer'
 
-function apply(m: Msg, e: any, t: (k: string) => string): Msg {
+const friendly = (t: (k: string) => string, errText: (c: string) => string, code?: string, mins?: number) => (code === 'quota' && mins ? t('e_quota_min').replace('{n}', String(mins)) : errText(code || 'provider_error'))
+
+function apply(m: Msg, e: any, t: (k: string) => string, errText: (c: string) => string): Msg {
   switch (e.type) {
     case 'step': {
       const a = [...(m.activity || [])]; const i = a.findIndex((x) => x.id === e.id)
@@ -23,13 +25,13 @@ function apply(m: Msg, e: any, t: (k: string) => string): Msg {
     case 'delta': return { ...m, content: m.content + e.text }
     case 'notice': return { ...m, notice: e.code }
     case 'finish': return e.reason === 'length' ? { ...m, cut: true } : m
-    case 'error': { const k = 'e_' + e.code; const v = e.code ? t(k) : k; return { ...m, error: e.code && v !== k ? v : e.message } }
+    case 'error': return { ...m, error: friendly(t, errText, e.code, e.mins), activity: m.activity?.map((x) => (x.status === 'running' ? { ...x, status: 'error' as const } : x)) }
     default: return m
   }
 }
 
 export default function Chat() {
-  const { s, t, convs, setConvs, activeId, setActiveId, setDraft, mode, webSearch, features } = useApp()
+  const { s, t, convs, setConvs, activeId, setActiveId, setDraft, mode, webSearch, features, imageMode, errText } = useApp()
   const [busy, setBusy] = useState(false); const abort = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null); const scroller = useRef<HTMLDivElement>(null); const stick = useRef(true)
   const conv = convs.find((c) => c.id === activeId)
@@ -50,12 +52,12 @@ export default function Chat() {
     const ctrl = new AbortController(); abort.current = ctrl
     const m2 = mode === 'agent' ? 'agent' : webSearch && features.search ? 'search' : 'chat'
     let done = false; let got = false
-    const blank = () => patchMsg(cid, aid, (m) => ({ ...m, content: '', activity: undefined, sources: undefined, gallery: undefined, notice: undefined, error: undefined, cut: undefined }))
+    const blank = () => patchMsg(cid, aid, (m) => ({ ...m, content: '', activity: undefined, sources: undefined, gallery: undefined, notice: undefined, error: undefined, cut: undefined, generated: undefined }))
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         done = false; got = false
         try {
-          await streamAgent({ messages: toApi(history), s, mode: m2, signal: ctrl.signal, onEvent: (e) => { if (e.type === 'done') done = true; if (e.type === 'delta' || e.type === 'error') got = true; patchMsg(cid, aid, (m) => apply(m, e, t)) } })
+          await streamAgent({ messages: toApi(history), s, mode: m2, signal: ctrl.signal, onEvent: (e) => { if (e.type === 'done') done = true; if (e.type === 'delta' || e.type === 'error') got = true; patchMsg(cid, aid, (m) => apply(m, e, t, errText)) } })
         } catch (e) {
           if (ctrl.signal.aborted || !(e instanceof TypeError) || attempt === 1) throw e // only silent-retry real network failures
           blank(); await new Promise((r) => setTimeout(r, 800)); continue
@@ -66,11 +68,30 @@ export default function Chat() {
       if (!ctrl.signal.aborted) patchMsg(cid, aid, (m) => (m.error ? m : !done ? (m.content ? { ...m, cut: true } : { ...m, error: t('connLost') }) : !m.content ? { ...m, error: t('emptyResp') } : m))
     } catch (e) {
       const msg = (e as Error).message
-      if ((e as Error).name !== 'AbortError') patchMsg(cid, aid, (m) => ({ ...m, error: msg === 'login_required' ? t('sessionExpired') : e instanceof TypeError ? t('connLost') : msg }))
+      if ((e as Error).name !== 'AbortError') patchMsg(cid, aid, (m) => ({ ...m, error: msg === 'login_required' ? t('sessionExpired') : e instanceof TypeError ? t('connLost') : errText(msg) }))
     } finally { setBusy(false); abort.current = null }
-  }, [s, t, setConvs, patchMsg, mode, webSearch, features])
+  }, [s, t, errText, setConvs, patchMsg, mode, webSearch, features])
+
+  const makeImage = async (text: string) => {
+    if (!text.trim() || busy) return
+    let cid = activeId
+    if (!cid || !conv) { cid = uid(); const nc: Conv = { id: cid, title: text.slice(0, 42), pinned: false, updated: Date.now(), msgs: [] }; setConvs((a) => [nc, ...a]); setActiveId(cid) }
+    const um: Msg = { id: uid(), role: 'user', content: text, ts: Date.now() }; const aid = uid()
+    const am: Msg = { id: aid, role: 'assistant', content: '', ts: Date.now(), prompt: text, activity: [{ id: 'img', label: 'image', status: 'running' }] }
+    const base = conv?.msgs ?? []; const target = cid
+    setConvs((a) => a.map((c) => (c.id === target ? { ...c, updated: Date.now(), msgs: [...base, um, am] } : c)))
+    setBusy(true); stick.current = true; const ctrl = new AbortController(); abort.current = ctrl
+    try {
+      const urls = await generateImage(text, ctrl.signal)
+      patchMsg(target, aid, (m) => ({ ...m, generated: urls, activity: [{ id: 'img', label: 'image', status: 'done' }] }))
+    } catch (e) {
+      if (ctrl.signal.aborted) patchMsg(target, aid, (m) => ({ ...m, activity: undefined }))
+      else patchMsg(target, aid, (m) => ({ ...m, error: e instanceof ApiError ? friendly(t, errText, e.code, e.mins) : t('connLost'), activity: [{ id: 'img', label: 'image', status: 'error' }] }))
+    } finally { setBusy(false); abort.current = null }
+  }
 
   const send = (text: string, atts: Attachment[]) => {
+    if (imageMode) { makeImage(text); return }
     const ready = atts.filter((a) => a.status === 'ready')
     const fileContext = ready.filter((a) => a.kind === 'text').map((a) => `--- File: ${a.name} ---\n${a.content}${a.truncated ? '\n[...truncated]' : ''}\n--- End of file ---\n\n`).join('')
     const um: Msg = {

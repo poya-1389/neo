@@ -7,7 +7,7 @@ import { Popover } from './Popover'
 export const ctxFmt = (n?: number) => (n ? (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1000)}K`) : '')
 
 export function ModelSelect() {
-  const { s, set, models, addModel, removeModel, modelStatus, modelError, reloadModels, t } = useApp()
+  const { s, set, models, addModel, removeModel, modelStatus, modelError, reloadModels, t, errText } = useApp()
   const [open, setOpen] = useState(false); const [q, setQ] = useState(''); const [mid, setMid] = useState(''); const btn = useRef<HTMLButtonElement>(null)
   const close = useCallback(() => setOpen(false), [])
   const list = models.filter((m) => (m.id + m.name + m.provider).toLowerCase().includes(q.toLowerCase()))
@@ -23,14 +23,14 @@ export function ModelSelect() {
         <div className="relative mb-1.5 shrink-0"><Search size={14} className="absolute start-3 top-3 text-muted" /><input className="input !ps-8 !py-2" placeholder={t('searchModels')} value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="min-h-0 flex-1 overflow-y-auto" role="listbox">
           {modelStatus === 'loading' && <div className="flex flex-col items-center gap-1 p-4 text-sm text-muted"><Mira name="network" size={56} />{t('loading')}</div>}
-          {modelStatus === 'error' && <div className="p-3 text-sm text-err" dir="auto">{modelError}<button className="btn btn-line mt-2 w-full" onClick={reloadModels}>{t('retry')}</button></div>}
+          {modelStatus === 'error' && <div className="p-3 text-sm text-err" dir="auto">{errText(modelError)}<button className="btn btn-line mt-2 w-full" onClick={reloadModels}>{t('retry')}</button></div>}
           {modelStatus === 'ready' && list.length === 0 && <div className="p-3 text-sm text-muted">{t('noModels')}</div>}
           {list.map((m) => (
             <div key={m.id} className="relative">
               <button role="option" aria-selected={m.id === s.model} onClick={() => { set({ model: m.id }); close() }} className={`w-full rounded-xl px-3 py-2 text-start transition hover:bg-elev ${m.id === s.model ? 'bg-elev' : ''}`}>
                 <div className="flex items-center justify-between gap-2"><span className="truncate font-mono text-xs" dir="ltr">{m.name}</span>
                   {m.id === s.model ? <Check size={14} className="shrink-0 text-accent2" /> : m.manual ? <span className="shrink-0 text-[.65rem] text-muted">{t('manual')}</span> : <BadgeCheck size={14} className="shrink-0 text-ok" aria-label={t('verified')} />}</div>
-                <div className="mt-0.5 text-[.7rem] text-muted"><span dir="ltr">{m.provider}</span>{m.context ? ` · ${t('ctx')} ${ctxFmt(m.context)}` : ''}</div>
+                {(m.provider || m.context) && <div className="mt-0.5 text-[.7rem] text-muted">{m.provider && <span dir="ltr">{m.provider}</span>}{m.context ? `${m.provider ? ' · ' : ''}${t('ctx')} ${ctxFmt(m.context)}` : ''}</div>}
                 {m.description && <div className="mt-1 line-clamp-2 text-[.72rem] text-muted" dir="auto">{m.description}</div>}
               </button>
               {m.manual && <button type="button" className="btn btn-ghost absolute bottom-1 end-1 !p-1" aria-label={t('removeModel')} onClick={() => removeModel(m.id)}><X size={12} /></button>}

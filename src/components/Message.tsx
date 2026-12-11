@@ -1,9 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { motion } from 'framer-motion'
+import { createPortal } from 'react-dom'
+import { AnimatePresence, motion } from 'framer-motion'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { Check, FileText, Image as Img, Pencil, RefreshCw, ThumbsDown, ThumbsUp, User } from 'lucide-react'
+import { Check, Download, FileText, Image as Img, Pencil, RefreshCw, ThumbsDown, ThumbsUp, User, X } from 'lucide-react'
 import type { Msg } from '../types'
 import { useApp } from '../store'
 import { Logo } from './Logo'
@@ -13,6 +14,26 @@ import { CopyBtn, timeFmt } from './ui'
 import { fmtSize } from '../lib/files'
 
 const textOf = (n: ReactNode): string => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(textOf).join('') : n && typeof n === 'object' && 'props' in n ? textOf((n as any).props.children) : '')
+
+/** Inline image with click-to-enlarge. Only https and data images are rendered; broken links disappear. */
+function ZoomImg({ src, alt, download }: { src?: string; alt?: string; download?: boolean }) {
+  const { t } = useApp(); const [open, setOpen] = useState(false); const [bad, setBad] = useState(false)
+  if (!src || bad || !/^(https:\/\/|data:image\/)/.test(src)) return null
+  return (
+    <span className="my-3 block">
+      <button type="button" onClick={() => setOpen(true)} className="block overflow-hidden rounded-2xl border border-line" aria-label={alt || t('openImage')}>
+        <img src={src} alt={alt || ''} loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} className="max-h-96 w-auto max-w-full object-contain transition hover:opacity-90" />
+      </button>
+      {alt && <span className="mt-1 block text-xs text-muted" dir="auto">{alt}</span>}
+      {download && <a href={src} download="neo-image.png" target="_blank" rel="noopener noreferrer" className="btn btn-line mt-2 !py-1 text-xs"><Download size={14} />{t('download')}</a>}
+      {createPortal(<AnimatePresence>{open && (
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[90] grid place-items-center bg-black/85 p-4" onClick={() => setOpen(false)} role="dialog" aria-modal="true">
+          <button className="btn btn-line absolute end-4 top-4 !p-2" onClick={() => setOpen(false)} aria-label={t('close')}><X size={18} /></button>
+          <img src={src} alt={alt || ''} referrerPolicy="no-referrer" className="max-h-full max-w-full rounded-xl object-contain" />
+        </motion.div>)}</AnimatePresence>, document.body)}
+    </span>
+  )
+}
 
 function CodeBlock({ children, streaming }: { children?: ReactNode; streaming: boolean }) {
   const code = textOf(children).replace(/\n$/, '')
@@ -36,6 +57,7 @@ export function Markdown({ text, streaming = false }: { text: string; streaming?
         return <code><span className="me-1.5 inline-block h-3 w-3 rounded-full border border-white/30 align-[-1px]" style={{ background: txt }} />{children}</code>
       return <code className={className}>{children}</code>
     },
+    img: ({ src, alt }: { src?: string; alt?: string }) => <ZoomImg src={src} alt={alt} />,
     a: ({ href, children }: { href?: string; children?: ReactNode }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
   }), [streaming])
   return (
@@ -73,7 +95,8 @@ export function Message({ m, streaming, isLast, onRegen, onEdit, onFeedback, bus
           </div>
         ) : user ? <div className="whitespace-pre-wrap break-words leading-7" dir="auto">{m.content}</div>
           : m.content ? <Markdown text={body} streaming={streaming} /> : streaming && !m.activity?.length ? <Thinking /> : null}
-        {m.gallery && m.gallery.length > 0 && <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.gallery.map((u) => <Thumb key={u} src={u} />)}</div>}
+        {m.generated && m.generated.length > 0 && <div className="mt-2 flex flex-wrap gap-3">{m.generated.map((u) => <ZoomImg key={u.slice(0, 80) + u.length} src={u} alt={m.prompt} download />)}</div>}
+        {m.gallery && m.gallery.length > 0 && !/!\[/.test(m.content) && <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{m.gallery.map((u) => <Thumb key={u} src={u} />)}</div>}
         {m.sources && m.sources.length > 0 && (
           <div className="mt-3"><div className="mb-1.5 text-xs font-semibold text-muted">{t('sources')}</div>
             <div className="flex flex-wrap gap-1.5">{m.sources.map((x) => (
