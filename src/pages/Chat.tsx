@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Code2, FileSearch, Lightbulb, PenLine } from 'lucide-react'
 import type { Attachment, Conv, Msg, Step } from '../types'
 import { useApp } from '../store'
-import { ApiError, generateImage, streamAgent, toApi } from '../lib/api'
+import { streamAgent, toApi, wsPayload } from '../lib/api'
 import { uid } from '../lib/files'
+import { buildWorkspace } from '../lib/workspace'
 import { Mira } from '../components/Mira'
-import { TypingHeading } from '../components/TypingHeading'
 import { Message } from '../components/Message'
 import { Composer } from '../components/Composer'
+import { TypingHeading } from '../components/TypingHeading'
 
 const friendly = (t: (k: string) => string, errText: (c: string) => string, code?: string, mins?: number) => (code === 'quota' && mins ? t('e_quota_min').replace('{n}', String(mins)) : errText(code || 'provider_error'))
+const RETRYABLE = new Set(['provider_down', 'provider_error', 'rate'])
 
 function apply(m: Msg, e: any, t: (k: string) => string, errText: (c: string) => string): Msg {
   switch (e.type) {
@@ -20,22 +22,27 @@ function apply(m: Msg, e: any, t: (k: string) => string, errText: (c: string) =>
       if (i >= 0) a[i] = st; else a.push(st)
       return { ...m, activity: a }
     }
+    case 'sources': return { ...m, sources: [...(m.sources || []), ...e.items], activity: e.step ? m.activity?.map((x) => (x.id === e.step ? { ...x, sources: [...(x.sources || []), ...e.items] } : x)) : m.activity }
     case 'images': return { ...m, gallery: [...(m.gallery || []), ...e.items] }
-    case 'sources': return { ...m, sources: [...(m.sources || []), ...e.items] }
     case 'delta': return { ...m, content: m.content + e.text }
-    case 'notice': return { ...m, notice: e.code }
-    case 'finish': return e.reason === 'length' ? { ...m, cut: true } : m
-    case 'error': return { ...m, error: friendly(t, errText, e.code, e.mins), activity: m.activity?.map((x) => (x.status === 'running' ? { ...x, status: 'error' as const } : x)) }
+    case 'imagePending': return { ...m, imagePending: e.prompt, imageError: undefined }
+    case 'generated': return { ...m, imagePending: undefined, generated: [...(m.generated || []), ...e.urls], prompt: e.prompt }
+    case 'imageError': return { ...m, imagePending: undefined, imageError: e.code }
+    case 'finish': return { ...m, cut: e.cut === true }
+    case 'done': return { ...m, ms: e.ms, cut: m.cut }
+    case 'error': return { ...m, imagePending: undefined, error: friendly(t, errText, e.code, e.mins), activity: m.activity?.map((x) => (x.status === 'running' ? { ...x, status: 'error' as const } : x)) }
     default: return m
   }
 }
+const settle = (m: Msg): Msg => ({ ...m, imagePending: undefined, activity: m.activity?.map((x) => (x.status === 'running' ? { ...x, status: 'done' as const } : x)) })
 
 export default function Chat() {
-  const { s, t, convs, setConvs, activeId, setActiveId, setDraft, mode, webSearch, features, imageMode, errText } = useApp()
+  const { s, t, convs, setConvs, activeId, setActiveId, setDraft, mode, plugins, errText } = useApp()
   const [busy, setBusy] = useState(false); const abort = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null); const scroller = useRef<HTMLDivElement>(null); const stick = useRef(true)
   const conv = convs.find((c) => c.id === activeId)
-  const msgs = conv?.msgs ?? []
+  const msgs = useMemo(() => conv?.msgs ?? [], [conv])
+  const ws = useMemo(() => buildWorkspace(msgs), [msgs])
 
   useEffect(() => { if (stick.current) bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [msgs])
   useEffect(() => { stick.current = true }, [activeId])
@@ -44,54 +51,51 @@ export default function Chat() {
   const patchMsg = useCallback((cid: string, mid: string, fn: (m: Msg) => Msg) =>
     setConvs((a) => a.map((c) => (c.id === cid ? { ...c, msgs: c.msgs.map((m) => (m.id === mid ? fn(m) : m)) } : c))), [setConvs])
 
-  const run = useCallback(async (cid: string, history: Msg[]) => {
-    const aid = uid()
-    setConvs((a) => a.map((c) => (c.id === cid ? { ...c, updated: Date.now(), msgs: [...history, { id: aid, role: 'assistant', content: '', ts: Date.now() }] } : c)))
+  /** Streams one answer into message `aid`. `resume` continues an unfinished answer exactly where it stopped. */
+  const stream = useCallback(async (cid: string, aid: string, history: Msg[], resume?: string) => {
     setBusy(true); stick.current = true
     if (!s.model) { patchMsg(cid, aid, (m) => ({ ...m, error: t('noModel') })); setBusy(false); return }
     const ctrl = new AbortController(); abort.current = ctrl
-    const m2 = mode === 'agent' ? 'agent' : webSearch && features.search ? 'search' : 'chat'
-    let done = false; let got = false
-    const blank = () => patchMsg(cid, aid, (m) => ({ ...m, content: '', activity: undefined, sources: undefined, gallery: undefined, notice: undefined, error: undefined, cut: undefined, generated: undefined }))
+    const hws = buildWorkspace(history); const base = toApi(history, hws); const workspace = wsPayload(hws)
+    let acc = resume || ''; let resumeText = resume || ''; let done = false; let lastErr: { code?: string } | null = null
+    const blank = () => patchMsg(cid, aid, (m) => ({ ...m, content: '', activity: undefined, sources: undefined, gallery: undefined, error: undefined, cut: undefined, generated: undefined, imagePending: undefined, imageError: undefined }))
     try {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        done = false; got = false
+      for (let attempt = 0; attempt < 3; attempt++) {
+        done = false; lastErr = null
         try {
-          await streamAgent({ messages: toApi(history), s, mode: m2, signal: ctrl.signal, onEvent: (e) => { if (e.type === 'done') done = true; if (e.type === 'delta' || e.type === 'error') got = true; patchMsg(cid, aid, (m) => apply(m, e, t, errText)) } })
+          await streamAgent({ messages: base, s, mode, web: plugins.web, image: plugins.image, resume: resumeText || undefined, workspace, signal: ctrl.signal, onEvent: (e) => {
+            if (e.type === 'done') done = true
+            if (e.type === 'delta') acc += e.text
+            if (e.type === 'error') lastErr = e
+            patchMsg(cid, aid, (m) => apply(m, e, t, errText))
+          } })
         } catch (e) {
-          if (ctrl.signal.aborted || !(e instanceof TypeError) || attempt === 1) throw e // only silent-retry real network failures
-          blank(); await new Promise((r) => setTimeout(r, 800)); continue
+          if (ctrl.signal.aborted || !(e instanceof TypeError) || attempt === 2) throw e // silent retries only for real network failures
+          if (acc) { resumeText = acc; patchMsg(cid, aid, (m) => ({ ...m, error: undefined })) } else blank()
+          await new Promise((r) => setTimeout(r, 900)); continue
         }
-        if (ctrl.signal.aborted || done || got || attempt === 1) break
-        blank() // the stream ended with nothing at all: try once more automatically
+        if (ctrl.signal.aborted) break
+        const err = lastErr as { code?: string } | null
+        if (err && acc && attempt < 2 && RETRYABLE.has(err.code || '')) { resumeText = acc; patchMsg(cid, aid, (m) => ({ ...m, error: undefined })); await new Promise((r) => setTimeout(r, 1500)); continue } // hiccup in the middle of an answer: resume it automatically
+        if (!done && !err && attempt < 2) { if (acc) { resumeText = acc } else blank(); await new Promise((r) => setTimeout(r, 600)); continue } // stream ended unexpectedly
+        break
       }
-      if (!ctrl.signal.aborted) patchMsg(cid, aid, (m) => (m.error ? m : !done ? (m.content ? { ...m, cut: true } : { ...m, error: t('connLost') }) : !m.content ? { ...m, error: t('emptyResp') } : m))
+      if (!ctrl.signal.aborted) patchMsg(cid, aid, (m) => { const x = settle(m); return x.error ? x : !done ? (x.content ? { ...x, cut: true } : { ...x, error: t('connLost') }) : !x.content && !x.generated?.length && !x.imageError ? { ...x, error: t('emptyResp') } : x })
     } catch (e) {
       const msg = (e as Error).message
-      if ((e as Error).name !== 'AbortError') patchMsg(cid, aid, (m) => ({ ...m, error: msg === 'login_required' ? t('sessionExpired') : e instanceof TypeError ? t('connLost') : errText(msg) }))
+      if ((e as Error).name !== 'AbortError') patchMsg(cid, aid, (m) => ({ ...settle(m), error: msg === 'login_required' ? t('sessionExpired') : e instanceof TypeError ? t('connLost') : errText(msg) }))
+      else patchMsg(cid, aid, (m) => ({ ...settle(m), cut: !!m.content }))
     } finally { setBusy(false); abort.current = null }
-  }, [s, t, errText, setConvs, patchMsg, mode, webSearch, features])
+  }, [s, t, errText, patchMsg, mode, plugins])
 
-  const makeImage = async (text: string) => {
-    if (!text.trim() || busy) return
-    let cid = activeId
-    if (!cid || !conv) { cid = uid(); const nc: Conv = { id: cid, title: text.slice(0, 42), pinned: false, updated: Date.now(), msgs: [] }; setConvs((a) => [nc, ...a]); setActiveId(cid) }
-    const um: Msg = { id: uid(), role: 'user', content: text, ts: Date.now() }; const aid = uid()
-    const am: Msg = { id: aid, role: 'assistant', content: '', ts: Date.now(), prompt: text, activity: [{ id: 'img', label: 'image', status: 'running' }] }
-    const base = conv?.msgs ?? []; const target = cid
-    setConvs((a) => a.map((c) => (c.id === target ? { ...c, updated: Date.now(), msgs: [...base, um, am] } : c)))
-    setBusy(true); stick.current = true; const ctrl = new AbortController(); abort.current = ctrl
-    try {
-      const urls = await generateImage(text, ctrl.signal)
-      patchMsg(target, aid, (m) => ({ ...m, generated: urls, activity: [{ id: 'img', label: 'image', status: 'done' }] }))
-    } catch (e) {
-      if (ctrl.signal.aborted) patchMsg(target, aid, (m) => ({ ...m, activity: undefined }))
-      else patchMsg(target, aid, (m) => ({ ...m, error: e instanceof ApiError ? friendly(t, errText, e.code, e.mins) : t('connLost'), activity: [{ id: 'img', label: 'image', status: 'error' }] }))
-    } finally { setBusy(false); abort.current = null }
-  }
+  const run = useCallback((cid: string, history: Msg[]) => {
+    const aid = uid()
+    setConvs((a) => a.map((c) => (c.id === cid ? { ...c, updated: Date.now(), msgs: [...history, { id: aid, role: 'assistant', content: '', ts: Date.now() }] } : c)))
+    return stream(cid, aid, history)
+  }, [setConvs, stream])
 
   const send = (text: string, atts: Attachment[]) => {
-    if (imageMode) { makeImage(text); return }
+    if (busy) return
     const ready = atts.filter((a) => a.status === 'ready')
     const fileContext = ready.filter((a) => a.kind === 'text').map((a) => `--- File: ${a.name} ---\n${a.content}${a.truncated ? '\n[...truncated]' : ''}\n--- End of file ---\n\n`).join('')
     const um: Msg = {
@@ -107,10 +111,16 @@ export default function Chat() {
     }
     run(cid, [...(conv?.msgs ?? []), um])
   }
+  const quick = useCallback((text: string) => send(text, []), [busy, activeId, conv, run]) // eslint-disable-line react-hooks/exhaustive-deps
   const regen = () => { if (!conv || busy) return; const h = conv.msgs.slice(0, -1); if (h.length && h[h.length - 1].role === 'user') run(conv.id, h) }
   const edit = (id: string, text: string) => {
     if (!conv || busy) return; const i = conv.msgs.findIndex((m) => m.id === id); if (i < 0) return
     run(conv.id, [...conv.msgs.slice(0, i), { ...conv.msgs[i], content: text, ts: Date.now() }])
+  }
+  const cont = (id: string) => {
+    if (!conv || busy) return; const i = conv.msgs.findIndex((m) => m.id === id); if (i < 1) return
+    const m = conv.msgs[i]; patchMsg(conv.id, id, (x) => ({ ...x, error: undefined, cut: false }))
+    stream(conv.id, id, conv.msgs.slice(0, i), m.content)
   }
   const feedback = (id: string, f: 'up' | 'down') => conv && patchMsg(conv.id, id, (m) => ({ ...m, feedback: m.feedback === f ? undefined : f }))
 
@@ -123,7 +133,7 @@ export default function Chat() {
   if (msgs.length === 0) return (
     <div className="flex h-full flex-col items-center justify-center overflow-y-auto px-1 pb-4">
       <div className="w-full max-w-3xl">
-        <div className="mb-6 flex flex-col items-center"><Mira name="welcome" size={96} /><TypingHeading /></div>
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mb-6 flex flex-col items-center"><Mira name="welcome" size={96} /><TypingHeading /></motion.div>
         {composer}
         <div className="flex gap-2 overflow-x-auto px-3 pb-1 pt-1 sm:flex-wrap sm:justify-center sm:overflow-visible sm:px-4" aria-label={t('sugWrite')}>
           {sugs.map(({ i: I, k, p }) => (
@@ -139,8 +149,8 @@ export default function Chat() {
   return (
     <div className="flex h-full flex-col">
       <div ref={scroller} className="flex-1 overflow-y-auto" onScroll={() => { const el = scroller.current!; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120 }}>
-        <div className="mx-auto max-w-3xl space-y-6 px-4 py-6">
-          {msgs.map((m, i) => <Message key={m.id} m={m} isLast={i === msgs.length - 1} streaming={busy && i === msgs.length - 1 && m.role === 'assistant'} busy={busy} onRegen={regen} onEdit={edit} onFeedback={feedback} />)}
+        <div className="mx-auto max-w-3xl space-y-7 px-4 py-6">
+          {msgs.map((m, i) => <Message key={m.id} m={m} ws={ws} isLast={i === msgs.length - 1} streaming={busy && i === msgs.length - 1 && m.role === 'assistant'} busy={busy} onRegen={regen} onEdit={edit} onFeedback={feedback} onContinue={cont} onQuick={quick} />)}
           <div ref={bottom} />
         </div>
       </div>

@@ -106,6 +106,22 @@ function calc({ expression }) {
   return { ...empty(), answer: `${src} = ${+v.toPrecision(15)}` }
 }
 
+// ---------- pictures: Wikimedia Commons (reliable, hot-linkable) + validation so the model only uses images that really load ----------
+export async function commonsImages(query, n = 3) {
+  const q = str(query, 120); if (!q) return []
+  const j = await cached('commons:' + q.toLowerCase(), 3600000, () => getJSON(`https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q + ' filetype:bitmap')}&gsrnamespace=6&gsrlimit=${n * 3}&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=900&format=json&origin=*`))
+  return Object.values(j.query?.pages || {}).map((p) => ({ i: p.index || 99, info: p.imageinfo?.[0], title: p.title })).filter((x) => x.info && /^image\/(jpeg|png|webp)$/.test(x.info.mime) && x.info.width >= 500 && x.info.thumburl)
+    .sort((a, b) => a.i - b.i).slice(0, n).map((x) => ({ url: x.info.thumburl, description: str(String(x.title).replace(/^File:/, '').replace(/\.[a-z]+$/i, '').replace(/[_]+/g, ' '), 120) }))
+}
+export async function validateImages(list, max = 10) {
+  const seen = new Set(); const cands = list.filter((x) => x?.url && !seen.has(x.url) && seen.add(x.url)).slice(0, max + 6)
+  const ok = await Promise.all(cands.map(async (x) => {
+    try { const r = await fetch(x.url, { headers: { Range: 'bytes=0-512', 'User-Agent': UA }, signal: AbortSignal.timeout(4000) }); const t = r.headers.get('content-type') || ''; try { await r.body?.cancel() } catch { /* ignore */ } return (r.ok || r.status === 206) && t.startsWith('image/') }
+    catch { return false }
+  }))
+  return cands.filter((_, i) => ok[i]).slice(0, max)
+}
+
 export const TOOLS = { weather, time, currency, wiki, search, read, calc }
 export const TOOL_DOCS = {
   weather: '{"city":"English name of the city"} — current weather + 3-day forecast (accurate, keyless).',

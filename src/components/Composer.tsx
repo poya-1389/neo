@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { motion } from 'framer-motion'
-import { ArrowUp, FileText, Globe, Image as Img, ImagePlus, Mic, Paperclip, Square, TerminalSquare, X, AlertCircle, CheckCircle2, SlidersHorizontal } from 'lucide-react'
+import { ArrowUp, FileText, Globe, Image as Img, ImagePlus, Mic, Paperclip, Puzzle, Square, TerminalSquare, X, AlertCircle, CheckCircle2 } from 'lucide-react'
 import type { Attachment } from '../types'
 import { useApp } from '../store'
 import { ACCEPT, fmtSize, processFile, uid, ext } from '../lib/files'
@@ -14,10 +14,9 @@ const SR: any = typeof window !== 'undefined' ? (window as any).SpeechRecognitio
 const iconBtn = 'btn btn-ghost !h-9 !w-9 !shrink-0 !p-0'
 
 export function Composer({ busy, onSend, onStop }: Props) {
-  const { t, s, draft, setDraft, prompts, lang, mode, setMode, webSearch, setWebSearch, features, imageMode, setImageMode } = useApp()
+  const { t, s, draft, setDraft, prompts, lang, mode, setMode, plugins, setPlugin } = useApp()
   const [term, setTerm] = useState(false)
   const fileErr = (c?: string) => (c && c.startsWith('f_') ? t(c) : t('f_corrupt'))
-  const webOn = features.search && (mode === 'agent' || webSearch)
   const [text, setText] = useState(''); const [atts, setAtts] = useState<Attachment[]>([]); const [drag, setDrag] = useState(false)
   const [menu, setMenu] = useState<'' | 'attach' | 'tools'>(''); const [rec, setRec] = useState(false)
   const fsAll = Object.fromEntries(atts.flatMap((a) => a.status !== 'ready' || a.kind !== 'text' ? [] : a.fs ? Object.entries(a.fs).map(([p, c]) => [`${a.name}/${p}`, c]) : [[a.name, a.content || '']]))
@@ -75,8 +74,7 @@ export function Composer({ busy, onSend, onStop }: Props) {
             ))}
           </div>
         )}
-        {imageMode && <div className="mb-1 flex items-center gap-2 px-2 text-xs text-accent2"><ImagePlus size={14} />{t('imageMode')}<button className="btn btn-ghost !p-0.5" onClick={() => setImageMode(false)} aria-label={t('close')}><X size={13} /></button></div>}
-        <textarea ref={ta} rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={imageMode ? t('imagePH') : mode === 'agent' ? t('agentPH') : t('placeholder')} dir="auto" aria-label={t('placeholder')} enterKeyHint="send"
+        <textarea ref={ta} rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={mode === 'agent' ? t('agentPH') : t('placeholder')} dir="auto" aria-label={t('placeholder')} enterKeyHint="send"
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia('(hover: hover)').matches) { e.preventDefault(); send() } }}
           className="block max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-3 py-2.5 text-[.95rem] leading-6 outline-none placeholder:text-muted" />
         <div className="flex items-center gap-0.5 px-0.5 pt-0.5">
@@ -84,8 +82,7 @@ export function Composer({ busy, onSend, onStop }: Props) {
           <input ref={imgIn} type="file" multiple hidden accept="image/*" onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
           <input ref={docIn} type="file" multiple hidden accept=".pdf,.docx,.txt,.md,.csv,.json" onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
           <button ref={attachBtn} className={iconBtn} title={t('attach')} aria-label={t('attach')} aria-expanded={menu === 'attach'} onClick={() => setMenu(menu === 'attach' ? '' : 'attach')}><Paperclip size={18} /></button>
-          <button ref={toolsBtn} className={iconBtn} title={t('moreTools')} aria-label={t('moreTools')} aria-expanded={menu === 'tools'} onClick={() => setMenu(menu === 'tools' ? '' : 'tools')}>{rec ? <Mira name="voice" size={26} /> : <SlidersHorizontal size={18} />}</button>
-<button className={`${iconBtn} ${webOn ? '!bg-elev !text-accent2' : ''}`} disabled={!features.search || mode === 'agent'} onClick={() => setWebSearch(!webSearch)} aria-pressed={webOn} title={features.search ? t('webSearch') : t('webNA')} aria-label={t('webSearch')}><Globe size={18} /></button>
+          <button ref={toolsBtn} className={iconBtn} title={t('plugins')} aria-label={t('plugins')} aria-expanded={menu === 'tools'} onClick={() => setMenu(menu === 'tools' ? '' : 'tools')}>{rec ? <Mira name="voice" size={26} /> : <Puzzle size={18} />}</button>
           <div className="relative ms-1 flex shrink-0 rounded-lg bg-elev p-0.5 text-xs" role="group" aria-label="Mode">
             {(['chat', 'agent'] as const).map((k) => (
               <button key={k} onClick={() => setMode(k)} aria-pressed={mode === k} className={`relative z-10 rounded-md px-2.5 py-1 font-medium transition-colors ${mode === k ? 'text-ink' : 'text-muted hover:text-ink'}`}>
@@ -107,10 +104,18 @@ export function Composer({ busy, onSend, onStop }: Props) {
         <button className={row} onClick={() => { closeMenu(); imgIn.current?.click() }}><Img size={16} />{t('attachImg')}</button>
         <button className={row} onClick={() => { closeMenu(); docIn.current?.click() }}><FileText size={16} />{t('attachDoc')}</button>
       </Popover>
-      <Popover open={menu === 'tools'} onClose={closeMenu} anchor={toolsBtn} width={260}>
-        <button className={row} onClick={() => { closeMenu(); setTerm(true) }}><TerminalSquare size={16} />{t('terminal')}</button>
-        <button className={`${row} ${imageMode ? 'text-accent2' : ''} ${features.images ? '' : 'opacity-60'}`} disabled={!features.images} onClick={() => { closeMenu(); setImageMode(!imageMode) }}><ImagePlus size={16} /><span className="flex-1">{t('createImage')}</span>{!features.images && <span className="rounded-md bg-elev px-1.5 py-0.5 text-[.62rem] text-muted">{t('imageNA')}</span>}</button>
-        {SR && <button className={row} onClick={toggleVoice}><Mic size={16} />{rec ? t('stop') : t('voice')}</button>}
+      <Popover open={menu === 'tools'} onClose={closeMenu} anchor={toolsBtn} width={300}>
+        <div className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted">{t('plugins')}</div>
+        {([['web', Globe, 'pluginWeb', 'pluginWebDesc'], ['image', ImagePlus, 'pluginImage', 'pluginImageDesc']] as const).map(([k, I, n, d]) => (
+          <button key={k} role="switch" aria-checked={plugins[k]} className={row} onClick={() => setPlugin(k, !plugins[k])}>
+            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${plugins[k] ? 'bg-accent/15 text-accent2' : 'bg-elev text-muted'}`}><I size={16} /></span>
+            <span className="min-w-0 flex-1"><span className="block">{t(n)}</span><span className="block text-xs text-muted">{t(d)}</span></span>
+            <span className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${plugins[k] ? 'bg-accent' : 'bg-line'}`}><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${plugins[k] ? 'start-[1.125rem]' : 'start-0.5'}`} /></span>
+          </button>
+        ))}
+        <div className="my-1 border-t border-line" />
+        <button className={row} onClick={() => { closeMenu(); setTerm(true) }}><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-elev text-muted"><TerminalSquare size={16} /></span>{t('terminal')}</button>
+        {SR && <button className={row} onClick={toggleVoice}><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-elev text-muted"><Mic size={16} /></span>{rec ? t('stop') : t('voice')}</button>}
         {prompts.length > 0 && <div className="my-1 border-t border-line" />}
         <div className="min-h-0 overflow-y-auto">{prompts.map((p) => <button key={p.id} className={`${row} truncate`} onClick={() => { setText((x) => x + p.text); closeMenu(); ta.current?.focus() }}>{p.title}</button>)}</div>
       </Popover>

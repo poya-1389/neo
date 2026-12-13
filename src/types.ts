@@ -12,9 +12,9 @@ export interface Msg {
   id: string; role: 'user' | 'assistant'; content: string; ts: number
   files?: FileRef[]; fileContext?: string; images?: string[]
   feedback?: 'up' | 'down'; error?: string
-  activity?: Step[]; sources?: Source[]; notice?: string; cut?: boolean; gallery?: string[]; generated?: string[]; prompt?: string
+  activity?: Step[]; sources?: Source[]; notice?: string; cut?: boolean; gallery?: string[]; generated?: string[]; prompt?: string; imagePending?: string; imageError?: string; ms?: number
 }
-export interface Step { id: string; label?: 'plan' | 'search' | 'answer' | 'weather' | 'time' | 'currency' | 'wiki' | 'read' | 'calc' | 'image'; status: 'running' | 'done' | 'error'; detail?: string; count?: number }
+export interface Step { id: string; label?: 'plan' | 'search' | 'answer' | 'weather' | 'time' | 'currency' | 'wiki' | 'read' | 'calc' | 'image' | 'photos' | 'think'; status: 'running' | 'done' | 'error'; detail?: string; why?: string; count?: number; sources?: Source[] }
 export interface Source { n: number; title: string; url: string }
 export interface Conv { id: string; title: string; pinned: boolean; updated: number; msgs: Msg[] }
 export interface ModelInfo { id: string; name: string; provider: string; owner?: string; description?: string; context?: number; manual?: boolean }

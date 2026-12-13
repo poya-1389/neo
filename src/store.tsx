@@ -20,7 +20,7 @@ function useLS<T>(key: string, init: T): [T, Dispatch<SetStateAction<T>>] {
   return [v, setV]
 }
 const stripImages = (k: string, v: unknown) => (k === 'images' ? undefined : k === 'generated' && Array.isArray(v) ? v.filter((u) => !String(u).startsWith('data:')) : v)
-const toServerMsg = (m: Msg) => ({ id: m.id, role: m.role, content: m.content, ts: m.ts, files: m.files, fileContext: m.fileContext, feedback: m.feedback, error: m.error, activity: m.activity, sources: m.sources, gallery: m.gallery, generated: m.generated?.filter((u) => u.startsWith('https://')), prompt: m.prompt, notice: m.notice, cut: m.cut })
+const toServerMsg = (m: Msg) => ({ id: m.id, role: m.role, content: m.content, ts: m.ts, files: m.files, fileContext: m.fileContext, feedback: m.feedback, error: m.error, activity: m.activity, sources: m.sources, gallery: m.gallery, generated: m.generated?.filter((u) => u.startsWith('https://')), prompt: m.prompt, ms: m.ms, notice: m.notice, cut: m.cut })
 const sig = (c: Conv) => JSON.stringify({ t: c.title, p: c.pinned, m: c.msgs.map(toServerMsg) })
 
 export const DEFAULT_PROMPTS: SavedPrompt[] = [
@@ -38,7 +38,7 @@ interface Ctx {
   page: Page; go: (p: Page) => void; newChat: () => void
   draft: string; setDraft: (t: string) => void
   prompts: SavedPrompt[]; setPrompts: Dispatch<SetStateAction<SavedPrompt[]>>
-  mode: 'chat' | 'agent'; setMode: (m: 'chat' | 'agent') => void; webSearch: boolean; setWebSearch: (b: boolean) => void; features: { search: boolean; images: boolean }; imageMode: boolean; setImageMode: (b: boolean) => void; errText: (code: string) => string
+  mode: 'chat' | 'agent'; setMode: (m: 'chat' | 'agent') => void; plugins: { web: boolean; image: boolean }; setPlugin: (k: 'web' | 'image', v: boolean) => void; features: { search: boolean; images: boolean }; errText: (code: string) => string
   models: ModelInfo[]; addModel: (id: string) => void; removeModel: (id: string) => void; modelStatus: 'loading' | 'ready' | 'error'; modelError: string; reloadModels: () => void
   sidebarCollapsed: boolean; setSidebarCollapsed: (b: boolean) => void; drawer: boolean; setDrawer: (b: boolean) => void
   auth: AuthState; adding: boolean; setAdding: (b: boolean) => void; refreshAuth: () => void
@@ -64,9 +64,9 @@ export function Provider({ children }: { children: ReactNode }) {
   const [modelError, setModelError] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useLS('neo.collapsed', false)
   const [drawer, setDrawer] = useState(false)
-  const [mode, setMode] = useState<'chat' | 'agent'>('chat'); const [features, setFeatures] = useState({ search: false, images: false }); const [imageMode, setImageMode] = useState(false)
-  const [webSearch, setWebRaw] = useState(() => { try { return localStorage.getItem('neo.web') !== '0' } catch { return true } })
-  const setWebSearch = useCallback((b: boolean) => { setWebRaw(b); try { localStorage.setItem('neo.web', b ? '1' : '0') } catch { /* ignore */ } }, [])
+  const [mode, setMode] = useState<'chat' | 'agent'>('chat'); const [features, setFeatures] = useState({ search: false, images: false })
+  const [plugins, setPlugins] = useLS('neo.plugins', { web: true, image: true })
+  const setPlugin = useCallback((k: 'web' | 'image', v: boolean) => setPlugins((o) => ({ ...o, [k]: v })), [setPlugins])
   const [auth, setAuth] = useState<AuthState>({ status: 'loading', configured: false, user: null, accounts: [] })
   const [adding, setAdding] = useState(false)
   const ready = useRef(false); const saved = useRef(new Map<string, string>())
@@ -149,7 +149,7 @@ export function Provider({ children }: { children: ReactNode }) {
   const v = useMemo<Ctx>(() => ({
     s, set, resetSettings, lang: s.lang, t, convs, setConvs, activeId, setActiveId, page, go, newChat, draft, setDraft,
     prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, setDrawer,
-    mode, setMode, webSearch, setWebSearch, features, imageMode, setImageMode, errText, auth, adding, setAdding, refreshAuth, login, register, logout, switchTo, updateProfile, changePassword, deleteAccount
-  }), [s, set, resetSettings, t, errText, imageMode, convs, activeId, page, go, newChat, draft, prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, mode, webSearch, setWebSearch, features, auth, adding, refreshAuth, login, register, logout, switchTo, updateProfile, changePassword, deleteAccount])
+    mode, setMode, plugins, setPlugin, features, errText, auth, adding, setAdding, refreshAuth, login, register, logout, switchTo, updateProfile, changePassword, deleteAccount
+  }), [s, set, resetSettings, t, errText, plugins, setPlugin, convs, activeId, page, go, newChat, draft, prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, mode, features, auth, adding, refreshAuth, login, register, logout, switchTo, updateProfile, changePassword, deleteAccount])
   return <C.Provider value={v}>{children}</C.Provider>
 }

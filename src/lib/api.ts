@@ -1,12 +1,16 @@
 import type { Msg, ModelInfo, Settings } from '../types'
 
-export const toApi = (history: Msg[]) =>
-  history.filter((m) => m.content || m.fileContext).map((m) => {
-    const text = (m.fileContext || '') + m.content
-    if (m.role === 'user' && m.images?.length)
-      return { role: m.role, content: [{ type: 'text', text }, ...m.images.map((u) => ({ type: 'image_url', image_url: { url: u } }))] }
-    return { role: m.role, content: text }
-  })
+import { compactForApi, type Workspace } from './workspace'
+
+/** Messages for the AI. File contents are not repeated here: they travel once, in the workspace. */
+export const toApi = (history: Msg[], ws: Workspace) =>
+  compactForApi(history, ws).filter((m) => m.text || m.images?.length).map((m) =>
+    m.role === 'user' && m.images?.length
+      ? { role: m.role, content: [{ type: 'text', text: m.text }, ...m.images.map((u) => ({ type: 'image_url', image_url: { url: u } }))] }
+      : { role: m.role, content: m.text })
+
+/** The workspace sent along with each request (newest first; very large files are only listed, the server decides what fits). */
+export const wsPayload = (ws: Workspace) => { let used = 0; return ws.files.slice(0, 60).map((f) => { const lines = f.content.split('\n').length; if (used + f.content.length > 160000) return { name: f.name, lang: f.lang, version: f.version, content: '', lines }; used += f.content.length; return { name: f.name, lang: f.lang, version: f.version, content: f.content, lines } }) }
 
 const headers = (): HeadersInit => {
   const h: Record<string, string> = { 'Content-Type': 'application/json' }
@@ -46,8 +50,8 @@ async function readSSE(r: Response, onData: (j: any) => void) {
 
 interface Base { messages: unknown[]; s: Settings; signal?: AbortSignal }
 
-export async function streamAgent({ messages, s, mode, signal, onEvent }: Base & { mode: 'agent' | 'search' | 'chat'; onEvent: (e: any) => void }) {
-  const r = await fetch('/api/agent', { method: 'POST', headers: headers(), signal, body: body(s, { messages, mode }) })
+export async function streamAgent({ messages, s, mode, web, image, resume, workspace, signal, onEvent }: Base & { mode: 'agent' | 'chat'; web: boolean; image: boolean; resume?: string; workspace: unknown[]; onEvent: (e: any) => void }) {
+  const r = await fetch('/api/agent', { method: 'POST', headers: headers(), signal, body: body(s, { messages, mode, web, image, resume, workspace }) })
   if (!r.ok) throw new Error(await errMsg(r))
   await readSSE(r, onEvent)
 }

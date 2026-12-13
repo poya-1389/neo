@@ -10,12 +10,12 @@ import { runJS, runPython, type RunResult } from '../lib/runner'
 const EXT: Record<string, string> = { html: 'html', css: 'css', js: 'js', javascript: 'js', ts: 'ts', typescript: 'ts', tsx: 'tsx', jsx: 'jsx', python: 'py', py: 'py', json: 'json', sh: 'sh', bash: 'sh', sql: 'sql', svg: 'svg', md: 'md', markdown: 'md', csv: 'csv', java: 'java', c: 'c', cpp: 'cpp', go: 'go', rust: 'rs', php: 'php', xml: 'xml', yaml: 'yml', yml: 'yml' }
 const MIME: Record<string, string> = { html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json', svg: 'image/svg+xml', csv: 'text/csv' }
 
-export function Artifact({ code, lang, streaming }: { code: string; lang: string; streaming: boolean }) {
+export function Artifact({ code, lang, streaming, name: nameProp, version, incomplete }: { code: string; lang: string; streaming: boolean; name?: string; version?: number; incomplete?: boolean }) {
   const { t, setDraft } = useApp(); const [open, setOpen] = useState(false); const [prev, setPrev] = useState(false)
   const [res, setRes] = useState<RunResult | null>(null); const [running, setRunning] = useState(false); const [status, setStatus] = useState('')
   const ext = EXT[lang] || 'txt'
   const title = lang === 'html' ? /<title>\s*([\w -]{1,30})\s*<\/title>/i.exec(code)?.[1]?.trim().replace(/\s+/g, '-') : ''
-  const name = `${title ? 'Neo-' + title : lang === 'html' ? 'Neo-page' : 'Neo-file'}.${ext}`
+  const name = nameProp || `${title ? 'Neo-' + title : lang === 'html' ? 'Neo-page' : 'Neo-file'}.${ext}`
   const lines = code.split('\n').length; const size = new Blob([code]).size
   const canRun = (ext === 'js' || ext === 'mjs' || ext === 'py') && !streaming
   const run = async () => {
@@ -33,7 +33,7 @@ export function Artifact({ code, lang, streaming }: { code: string; lang: string
     <div className="my-3 overflow-hidden rounded-2xl border border-line bg-card" dir="ltr">
       <div className="flex flex-wrap items-center gap-3 p-3">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-elev text-accent2">{streaming ? <Loader2 size={18} className="animate-spin" /> : <FileCode size={18} />}</span>
-        <div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">{name}</div><div className="text-xs text-muted">{streaming ? t('writingFile') : `${ext.toUpperCase()} · ${lines} ${t('lines')} · ${fmtSize(size)}`}</div></div>
+        <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><span className="truncate text-sm font-semibold" dir="ltr">{name}</span>{version && version > 1 && <span className="shrink-0 rounded-md bg-accent/15 px-1.5 text-[.65rem] font-semibold text-accent2">v{version}</span>}{incomplete && !streaming && <span className="shrink-0 rounded-md bg-orange-500/15 px-1.5 text-[.65rem] font-semibold text-orange-400">{t('incomplete')}</span>}</div><div className="text-xs text-muted">{streaming ? t('writingFile') : `${ext.toUpperCase()} · ${lines} ${t('lines')} · ${fmtSize(size)}`}</div></div>
         {!streaming && (
           <div className="flex items-center gap-1">
             {canRun && <button className="btn btn-line !py-1.5" disabled={running} onClick={run}>{running ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}{t('run')}</button>}

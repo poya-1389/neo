@@ -59,3 +59,13 @@ Best source first, fallback only if empty: weather (Open-Meteo), time, currency 
 
 ## Running code
 JavaScript and Python run in the user's browser (Web Worker / Pyodide from jsDelivr) — never on the server. The Neo Terminal works on attached files.
+
+## What's new in this version
+- **Workspace (per-conversation memory)**: every file you attach or Neo creates is kept with versions (mario.html v1, v2, …) and sent to the AI on every turn, so it edits the real current file instead of rewriting from memory. File cards use the same filename the AI mentions in its text.
+- **No artificial limit + Continue**: long answers and code files auto-continue seamlessly (even inside a code block); if the time budget or a connection break stops it, a **Continue** button resumes exactly where it stopped. Mid-stream hiccups are retried automatically.
+- **Plugins menu** (Web search, Image creation, Terminal) — both plugins are ON by default for Chat and Agent.
+- **Image creation**: via `AI_IMAGE_MODEL` (OpenAI-compatible /images/generations) or, if not set, the selected chat model's own image output (`modalities`). Optional `AI_IMAGE_CHAT_MODEL`.
+- **Richer answers**: colour highlights `{{green|text}}`, SVG-icon callouts `> [!warning]`, table styles `{{table:compare}}`, section dividers, source chips with favicons, inline photos beside each section (verified to load), follow-up question/suggestion cards, live research timeline.
+
+## Admin panel — prepared
+Run `supabase/migrations/002_admin_ready.sql` once. It adds `users.role`/`users.disabled`, `app_settings`, `usage_events`, `audit_log`. The server already honours disabled accounts and a `maintenance` setting (`app_settings` key `maintenance` → `{"enabled":true}`), and logs one `usage_events` row per AI request (sizes only, never content). Make yourself admin: `update public.users set role = 'admin' where username = 'you';`

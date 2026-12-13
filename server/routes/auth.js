@@ -3,7 +3,7 @@ import { hashPassword, verifyPassword, dummyHash, createSession, dropSession, re
 
 const hits = new Map()
 const limited = (k, max) => { const n = Date.now(); const a = (hits.get(k) || []).filter((t) => n - t < 60000); a.push(n); hits.set(k, a); if (hits.size > 5000) hits.clear(); return a.length > max }
-const pub = (u) => ({ id: u.id, username: u.username, displayName: u.display_name, birthDate: u.birth_date })
+const pub = (u) => ({ id: u.id, username: u.username, displayName: u.display_name, birthDate: u.birth_date, role: u.role || 'user' })
 const fail = (res, code, error) => res.status(code).json({ error })
 const USER = /^[a-z0-9_.]{3,24}$/
 
