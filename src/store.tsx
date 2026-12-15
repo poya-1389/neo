@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import type { Conv, Lang, Msg, ModelInfo, Page, SavedPrompt, Settings } from './types'
+import type { Announcement, Conv, Lang, Msg, ModelInfo, Page, SavedPrompt, Settings } from './types'
 import { tr } from './lib/i18n'
-import { fetchModels } from './lib/api'
+import { fetchAnnouncements, fetchModels } from './lib/api'
 import { authGet, authPost, chatsGet, chatsPost, type AuthSnapshot, type AuthUser } from './lib/auth'
 
 export const DEFAULTS: Settings = {
@@ -39,7 +39,8 @@ interface Ctx {
   draft: string; setDraft: (t: string) => void
   prompts: SavedPrompt[]; setPrompts: Dispatch<SetStateAction<SavedPrompt[]>>
   mode: 'chat' | 'agent'; setMode: (m: 'chat' | 'agent') => void; plugins: { web: boolean; image: boolean }; setPlugin: (k: 'web' | 'image', v: boolean) => void; features: { search: boolean; images: boolean }; errText: (code: string) => string
-  models: ModelInfo[]; addModel: (id: string) => void; removeModel: (id: string) => void; modelStatus: 'loading' | 'ready' | 'error'; modelError: string; reloadModels: () => void
+  models: ModelInfo[]; modelStatus: 'loading' | 'ready' | 'error'; modelError: string; reloadModels: () => void
+  anns: Announcement[]; annAck: (id: string) => void; annsFor: (placement: string) => Announcement[]
   sidebarCollapsed: boolean; setSidebarCollapsed: (b: boolean) => void; drawer: boolean; setDrawer: (b: boolean) => void
   auth: AuthState; adding: boolean; setAdding: (b: boolean) => void; refreshAuth: () => void
   login: (username: string, password: string) => Promise<void>
@@ -59,7 +60,6 @@ export function Provider({ children }: { children: ReactNode }) {
   const [page, setPage] = useState<Page>('chat')
   const [draft, setDraft] = useState('')
   const [serverModels, setServerModels] = useState<ModelInfo[]>([])
-  const [custom, setCustom] = useLS<string[]>('neo.customModels', [])
   const [modelStatus, setModelStatus] = useState<Ctx['modelStatus']>('loading')
   const [modelError, setModelError] = useState('')
   const [sidebarCollapsed, setSidebarCollapsed] = useLS('neo.collapsed', false)
@@ -69,6 +69,8 @@ export function Provider({ children }: { children: ReactNode }) {
   const setPlugin = useCallback((k: 'web' | 'image', v: boolean) => setPlugins((o) => ({ ...o, [k]: v })), [setPlugins])
   const [auth, setAuth] = useState<AuthState>({ status: 'loading', configured: false, user: null, accounts: [] })
   const [adding, setAdding] = useState(false)
+  const [anns, setAnns] = useState<Announcement[]>([])
+  const [annSeen, setAnnSeen] = useLS<Record<string, number>>('neo.annSeen', {})
   const ready = useRef(false); const saved = useRef(new Map<string, string>())
 
   const set = useCallback((p: Partial<Settings>) => setS((o) => ({ ...o, ...p })), [setS])
@@ -119,6 +121,14 @@ export function Provider({ children }: { children: ReactNode }) {
   }, [convs, auth.status])
   useEffect(() => { if (auth.user && auth.user.displayName !== s.userName) setS((o) => ({ ...o, userName: auth.user!.displayName })) }, [auth.user, s.userName, setS])
 
+  // ---------- announcements / offers from the admin panel ----------
+  useEffect(() => { fetchAnnouncements().then(setAnns) }, [])
+  const annAck = useCallback((id: string) => setAnnSeen((o) => ({ ...o, [id]: Date.now() })), [setAnnSeen])
+  const annsFor = useCallback((placement: string) => {
+    const who = auth.user?.id || 'guest'
+    return anns.filter((a) => a.placements.includes(placement) && (a.freq === 'always' || !(annSeen[`${who}|${a.id}`] || annSeen[a.id])))
+  }, [anns, annSeen, auth.user?.id])
+
   // ---------- models ----------
   const reloadModels = useCallback(() => {
     setModelStatus('loading'); setModelError('')
@@ -135,12 +145,8 @@ export function Provider({ children }: { children: ReactNode }) {
     d.dataset.theme = String(s.theme).startsWith('light') ? 'light' : 'dark'
   }, [s.lang, s.theme])
 
-  const models = useMemo<ModelInfo[]>(() => [...serverModels, ...custom.filter((id) => !serverModels.some((m) => m.id === id)).map((id) => ({ id, name: id, provider: 'manual', manual: true }))], [serverModels, custom])
-  const addModel = useCallback((raw: string) => {
-    const id = raw.trim(); if (!id || id.length > 120) return
-    setCustom((a) => (a.includes(id) ? a : [...a, id])); setS((o) => ({ ...o, model: id }))
-  }, [setCustom, setS])
-  const removeModel = useCallback((id: string) => setCustom((a) => a.filter((x) => x !== id)), [setCustom])
+  // the model list is fully curated by the admin panel; users only pick from it
+  const models = useMemo<ModelInfo[]>(() => serverModels, [serverModels])
   const t = useCallback((k: string) => tr(s.lang, k), [s.lang])
   const errText = useCallback((code: string) => { const v = tr(s.lang, 'e_' + code); return v === 'e_' + code ? tr(s.lang, 'e_provider_error') : v }, [s.lang])
   const go = useCallback((p: Page) => { setPage(p); setDrawer(false) }, [])
@@ -148,8 +154,8 @@ export function Provider({ children }: { children: ReactNode }) {
 
   const v = useMemo<Ctx>(() => ({
     s, set, resetSettings, lang: s.lang, t, convs, setConvs, activeId, setActiveId, page, go, newChat, draft, setDraft,
-    prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, setDrawer,
+    prompts, setPrompts, models, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, setDrawer, anns, annAck, annsFor,
     mode, setMode, plugins, setPlugin, features, errText, auth, adding, setAdding, refreshAuth, login, register, logout, switchTo, updateProfile, changePassword, deleteAccount
-  }), [s, set, resetSettings, t, errText, plugins, setPlugin, convs, activeId, page, go, newChat, draft, prompts, setPrompts, models, addModel, removeModel, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, mode, features, auth, adding, refreshAuth, login, register, logout, switchTo, updateProfile, changePassword, deleteAccount])
+  }), [s, set, resetSettings, t, errText, plugins, setPlugin, convs, activeId, page, go, newChat, draft, prompts, setPrompts, models, modelStatus, modelError, reloadModels, sidebarCollapsed, setSidebarCollapsed, drawer, mode, features, auth, adding, refreshAuth, login, register, logout, switchTo, updateProfile, changePassword, deleteAccount, anns, annAck, annsFor])
   return <C.Provider value={v}>{children}</C.Provider>
 }

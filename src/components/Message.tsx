@@ -25,8 +25,8 @@ export function Message({ m, ws, streaming, isLast, busy, onRegen, onEdit, onFee
   const user = m.role === 'user'
   const ctx = useMemo(() => {
     const last = parseBlocks(m.content).at(-1)
-    return { sources: m.sources || [], msgId: m.id, names: ws.names, onQuick, quickActive: isLast && !busy, openCode: m.cut && last && !last.closed ? last.code.trim() : undefined }
-  }, [m.sources, m.id, m.content, m.cut, ws.names, onQuick, isLast, busy])
+    return { sources: m.sources || [], msgId: m.id, names: ws.names, files: ws.files, onQuick, quickActive: isLast && !busy, openCode: m.cut && last && !last.closed ? last.code.trim() : undefined }
+  }, [m.sources, m.id, m.content, m.cut, ws.names, ws.files, onQuick, isLast, busy])
   const running = m.activity?.some((x) => x.status === 'running')
   const act = 'btn btn-ghost !p-1.5'
 

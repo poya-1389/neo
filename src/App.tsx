@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Menu, Plus } from 'lucide-react'
 import { useApp } from './store'
@@ -6,15 +7,27 @@ import { Logo } from './components/Logo'
 import { Mira } from './components/Mira'
 import { AuthScreen } from './components/AuthScreen'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { AnnModal } from './components/Announce'
+import Admin from './pages/Admin'
 import Chat from './pages/Chat'
 import Settings from './pages/Settings'
 import { AboutPage } from './pages/Pages'
 
 export default function App() {
-  const { page, setDrawer, t, newChat, auth, adding, setAdding, refreshAuth } = useApp()
+  const { page, setDrawer, t, newChat, auth, adding, setAdding, refreshAuth, annsFor } = useApp()
+  const [closed, setClosed] = useState<Set<string>>(new Set())
+  const isAdminRoute = typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '').endsWith('/admin')
+
+  const modal = annsFor('startup').find((a) => !closed.has(a.id))
+  if (isAdminRoute) return <ErrorBoundary label={t('retry')}><Admin /></ErrorBoundary>
   if (auth.status === 'loading') return <div className="grid h-full place-items-center"><Mira name="welcome" size={120} /></div>
   if (auth.status === 'error') return <div className="grid h-full place-items-center p-6 text-center"><div><Mira name="welcome" size={96} /><p className="my-3 text-sm text-muted">{t('err_server_error')}</p><button className="btn btn-primary" onClick={refreshAuth}>{t('retry')}</button></div></div>
-  if (auth.status === 'out') return <AuthScreen />
+  if (auth.status === 'out') return (
+    <>
+      <AuthScreen />
+      {modal && <AnnModal a={modal} onClose={() => setClosed((o) => new Set(o).add(modal.id))} />}
+    </>
+  )
   const view = page === 'settings' ? <Settings /> : page === 'about' ? <AboutPage /> : <Chat />
   const title = page === 'settings' ? t('settings') : page === 'about' ? t('about') : ''
   return (
@@ -34,6 +47,7 @@ export default function App() {
         </div>
       </main>
       {adding && <AuthScreen onClose={() => setAdding(false)} />}
+      {modal && <AnnModal a={modal} onClose={() => setClosed((o) => new Set(o).add(modal.id))} />}
     </div>
   )
 }

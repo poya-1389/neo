@@ -33,9 +33,16 @@ export function setTokens(res, tokens) {
   res.setHeader('Set-Cookie', `neo_sid=${encodeURIComponent(tokens.join(','))}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${tokens.length ? 2592000 : 0}`)
 }
 export async function userFromToken(token) {
-  let rows
-  try { rows = await db('GET', `sessions?token_hash=eq.${sha(token)}&select=expires_at,users(id,username,display_name,birth_date,role,disabled)`) }
-  catch { rows = await db('GET', `sessions?token_hash=eq.${sha(token)}&select=expires_at,users(id,username,display_name,birth_date)`) } // schema not migrated yet
+  // newest schema first; older databases may miss the role/disabled columns
+  const selects = [
+    'expires_at,users(id,username,display_name,birth_date,role,disabled,disabled_until)',
+    'expires_at,users(id,username,display_name,birth_date,role,disabled)',
+    'expires_at,users(id,username,display_name,birth_date)'
+  ]
+  let rows = null
+  for (const sel of selects) {
+    try { rows = await db('GET', `sessions?token_hash=eq.${sha(token)}&select=${sel}`); break } catch { /* schema not migrated yet */ }
+  }
   const row = rows?.[0]
   if (!row || !row.users || new Date(row.expires_at) < new Date()) return null
   return row.users

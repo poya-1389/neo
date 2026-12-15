@@ -4,13 +4,16 @@ import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { AlertCircle, AlertTriangle, ArrowRight, BarChart3, Camera, Check, CheckCircle2, Clock, CornerDownRight, FileText, Flame, Folder, Globe, HelpCircle, Info, KeyRound, Lightbulb, Link2, Lock, MessageCircle, Palette, Pin, Rocket, Search, ShieldAlert, SlidersHorizontal, Star, StickyNote, Target, ThumbsDown, ThumbsUp, Wrench, FlaskConical, XCircle, Ban, type LucideIcon } from 'lucide-react'
 import type { Source } from '../types'
-import { prepare } from '../lib/md'
+import type { WFile } from '../lib/workspace'
+import { isFileBlock, defaultName } from '../lib/workspace'
+import { prepare, type TableSeg } from '../lib/md'
 import { Artifact } from './Artifact'
+import { ZipCard } from './ZipCard'
 import { ZoomImg } from './ZoomImg'
 import { CopyBtn } from './ui'
 import { useApp } from '../store'
 
-export interface MdCtx { sources: Source[]; msgId: string; names: Map<string, { name: string; version: number }>; onQuick?: (t: string) => void; quickActive: boolean; streaming: boolean; openCode?: string }
+export interface MdCtx { sources: Source[]; msgId: string; names: Map<string, { name: string; version: number }>; files?: WFile[]; onQuick?: (t: string) => void; quickActive: boolean; streaming: boolean; openCode?: string }
 const Ctx = createContext<MdCtx>({ sources: [], msgId: '', names: new Map(), quickActive: false, streaming: false })
 export const MdProvider = Ctx.Provider
 
@@ -27,6 +30,7 @@ const ICON: Record<string, [LucideIcon, string]> = {
 const InlineIcon = ({ name }: { name: string }) => { const [I, c] = ICON[name] || [Info, 'text-muted']; return <I size={16} className={`mx-0.5 inline-block align-[-3px] ${c}`} aria-hidden="true" /> }
 
 const CALLOUT: Record<string, [LucideIcon, string]> = { note: [Info, 'blue'], info: [Info, 'blue'], tip: [Lightbulb, 'green'], important: [Star, 'yellow'], warning: [AlertTriangle, 'orange'], caution: [AlertTriangle, 'orange'], danger: [ShieldAlert, 'red'], error: [XCircle, 'red'], success: [CheckCircle2, 'green'] }
+const CO_FALLBACK = /^(note|info|tip|important|warning|caution|danger|error|success|یادداشت|نکته|اطلاعات|مهم|هشدار|اخطار|احتیاط|خطر|موفقیت|تایید|خطا|پیشنهاد|راهنما|توصیه)$/i
 
 function Favicon({ host }: { host: string }) {
   const [bad, setBad] = useState(false)
@@ -77,9 +81,10 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   const lang = /language-([\w-]+)/.exec((children as ReactElement<{ className?: string }>)?.props?.className || '')?.[1] || 'text'
   if (lang === 'ask') return <AskCard code={code} />
   if (lang === 'suggest') return <Suggest code={code} />
-  if (lang === 'image') return null
+  if (lang === 'image' || lang === 'zip') return null
   const info = ctx.names.get(ctx.msgId + '|' + code.trim()); const n = code.split('\n').length
-  if (info || n >= 14 || (lang === 'html' && n >= 6)) return <Artifact code={code} lang={lang} streaming={ctx.streaming} name={info?.name} version={info?.version} incomplete={!!ctx.openCode && ctx.openCode === code.trim()} />
+  // one rule for "is this a file?" everywhere (workspace + renderer), so a file card never silently degrades to a plain code block
+  if (info || isFileBlock({ lang, code, start: 0, end: 0, closed: true })) return <Artifact code={code} lang={lang} streaming={ctx.streaming} name={info?.name || defaultName(lang, code)} version={info?.version} incomplete={!!ctx.openCode && ctx.openCode === code.trim()} />
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-line" dir="ltr">
       <div className="flex items-center justify-between bg-elev px-3 py-1"><span className="font-mono text-xs text-muted">{lang}</span><CopyBtn text={code} /></div>
@@ -88,7 +93,49 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   )
 }
 
-// ---------- tables: automatic or explicit style ----------
+// ---------- tables: custom renderer from parsed data (one consistent style engine) ----------
+function cellComponents() {
+  return {
+    p: ({ children }: { children?: ReactNode }) => <>{children}</>,
+    pre: ({ children }: { children?: ReactNode }) => <code>{children}</code>,
+    a: ({ href, children }: { href?: string; children?: ReactNode }) => {
+      const h = href || ''
+      if (h.startsWith('#hl-')) return <mark className={`hl hl-${h.slice(4)}`}>{children}</mark>
+      if (h.startsWith('#ic-')) return <InlineIcon name={h.slice(4)} />
+      if (h.startsWith('#cite-')) return <CiteChip n={Number(h.slice(6))} />
+      if (h.startsWith('#co-')) return null
+      return <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
+    },
+    img: ({ src, alt }: { src?: string; alt?: string }) => <ZoomImg src={src} alt={alt} />,
+    code: ({ className, children }: { className?: string; children?: ReactNode }) => <code className={className}>{children}</code>,
+    blockquote: ({ children }: { children?: ReactNode }) => <span className="text-muted">{children}</span>
+  }
+}
+
+function TableCard({ seg }: { seg: TableSeg }) {
+  const comps = useMemo(() => cellComponents(), [])
+  const cols = Math.max(seg.head.length, ...seg.rows.map((r) => r.length))
+  const cell = (c: string, i: number) => {
+    const a = seg.align?.[i]
+    const style = a === 'c' ? { textAlign: 'center' as const } : a === 'r' ? { textAlign: 'end' as const } : undefined
+    return <td key={i} style={style}>{c?.trim() ? <ReactMarkdown remarkPlugins={[]} components={comps as never}>{c}</ReactMarkdown> : null}</td>
+  }
+  const hcell = (c: string, i: number) => {
+    const a = seg.align?.[i]
+    const style = a === 'c' ? { textAlign: 'center' as const } : a === 'r' ? { textAlign: 'end' as const } : undefined
+    return <th key={i} style={style}>{c?.trim() ? <ReactMarkdown remarkPlugins={[]} components={comps as never}>{c}</ReactMarkdown> : '\u00A0'}</th>
+  }
+  return (
+    <div className={`tw tv-${seg.variant || 'zebra'}`}>
+      <table>
+        <thead><tr>{Array.from({ length: cols }, (_, i) => hcell(seg.head[i] || ' ', i))}</tr></thead>
+        <tbody>{seg.rows.map((r, ri) => <tr key={ri}>{Array.from({ length: cols }, (_, ci) => cell(r[ci] || ' ', ci))}</tr>)}</tbody>
+      </table>
+    </div>
+  )
+}
+
+// fallback for tables that arrive through a prose segment (e.g. inside a blockquote): style via detection
 function collect(node: ReactNode, tag: string, out: ReactElement[] = []): ReactElement[] {
   Children.forEach(node, (c) => { if (isValidElement(c)) { const el = c as ReactElement<{ children?: ReactNode }>; if (el.type === tag) out.push(el); collect(el.props.children, tag, out) } })
   return out
@@ -119,12 +166,27 @@ function makeComponents(variant?: string) {
     },
     blockquote: ({ children }: { children?: ReactNode }) => {
       const arr = Children.toArray(children); const p = arr.find((x) => isValidElement(x)) as ReactElement<{ children?: ReactNode }> | undefined
-      const kids = p ? Children.toArray(p.props.children) : []; const first = kids[0]
-      const href = isValidElement(first) ? String((first.props as { href?: string }).href || '') : ''
-      if (p && href.startsWith('#co-')) {
-        const type = href.slice(4); const [I, color] = CALLOUT[type] || CALLOUT.note
-        const body = arr.map((x) => (x === p ? cloneElement(p, undefined, ...kids.slice(1)) : x))
+      const kids = p ? Children.toArray(p.props.children) : []
+      const coIdx = kids.findIndex((k) => isValidElement(k) && String((k.props as { href?: string }).href || '').startsWith('#co-'))
+      if (p && coIdx >= 0) {
+        const href = String((kids[coIdx] as ReactElement<{ href?: string }>).props.href); const type = href.slice(4)
+        const [I, color] = CALLOUT[type] || CALLOUT.note
+        const body = arr.map((x) => (x === p ? cloneElement(p, undefined, ...kids.filter((_, i) => i !== coIdx)) : x))
         return <div className={`callout callout-${color}`} role="note"><I size={18} className="callout-icon" aria-hidden="true" /><div className="min-w-0 flex-1">{body}</div></div>
+      }
+      // safety net: a literal "[!type]" that reached the renderer (e.g. bolded or mid-line) is stripped and still becomes a callout
+      for (let i = 0; i < Math.min(2, kids.length); i++) {
+        const k = kids[i]
+        if (typeof k === 'string') {
+          const m = /^(\s*>\s*)?\[!([\w\u0600-\u06FF]+)\]\s*/.exec(k)
+          if (m && CO_FALLBACK.test(m[2])) {
+            const rest = k.slice(m[0].length)
+            const kids2 = kids.slice(); if (rest.trim()) kids2[i] = rest; else kids2.splice(i, 1)
+            const [I, color] = CALLOUT[m[2].toLowerCase()] || CALLOUT.note
+            const body = arr.map((x) => (x === p ? cloneElement(p, undefined, ...kids2) : x))
+            return <div className={`callout callout-${color}`} role="note"><I size={18} className="callout-icon" aria-hidden="true" /><div className="min-w-0 flex-1">{body}</div></div>
+          }
+        }
       }
       return <blockquote>{children}</blockquote>
     },
@@ -148,8 +210,8 @@ export function Markdown({ text, streaming = false, ctx }: { text: string; strea
   return (
     <Ctx.Provider value={{ ...ctx, streaming }}>
       <div className={`md ${streaming ? 'caret' : ''}`} dir="auto">
-        {segs.map((sg, i) => (
-          <ReactMarkdown key={i} remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]} components={comp(sg.variant) as never}>{sg.md}</ReactMarkdown>
+        {segs.map((sg, i) => sg.table ? <TableCard key={i} seg={sg.table} /> : sg.zip ? <ZipCard key={i} zip={sg.zip} files={ctx.files || []} streaming={streaming} /> : (
+          <ReactMarkdown key={i} remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]} components={comp(sg.variant) as never}>{sg.md || ''}</ReactMarkdown>
         ))}
       </div>
     </Ctx.Provider>

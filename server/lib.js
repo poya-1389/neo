@@ -1,6 +1,6 @@
-// Shared server helpers (used by api/chat.js, api/agent.js, api/models.js)
+// Shared server helpers (used by api/agent.js, api/models.js, api/admin.js …)
 import { db, dbConfigured } from './db.js'
-import { getSetting } from './config.js'
+import { getSetting, hasAi, defaultProvider, accessCode } from './config.js'
 import { currentUser } from './auth.js'
 
 const ROLES = new Set(['user', 'assistant'])
@@ -8,14 +8,15 @@ const hits = new Map() // best-effort per-instance limiter
 
 export async function guard(req, res, method) {
   if (req.method !== method) { res.status(405).json({ error: 'method' }); return false }
-  if (!process.env.AI_API_KEY) { res.status(500).json({ error: 'config' }); return false }
-  const code = process.env.ACCESS_CODE
+  if (!(await hasAi())) { res.status(500).json({ error: 'config' }); return false } // env key OR providers configured in the admin panel
+  const code = await accessCode()
   if (code && req.headers['x-access-code'] !== code) { res.status(401).json({ error: 'access_code' }); return false }
   let who = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim()
   if (dbConfigured()) {
     let u = null; try { u = await currentUser(req) } catch { res.status(503).json({ error: 'service' }); return false }
     if (!u) { res.status(401).json({ error: 'login_required' }); return false }
-    if (u.disabled) { res.status(403).json({ error: 'account_disabled' }); return false }
+    // disabled accounts: permanent (disabled_until empty) or until the date passes
+    if (u.disabled && (!u.disabled_until || new Date(u.disabled_until) > new Date())) { res.status(403).json({ error: 'account_disabled' }); return false }
     who = u.id; req.neoUser = u
     if (u.role !== 'admin' && (await getSetting('maintenance', {}))?.enabled === true) { res.status(503).json({ error: 'maintenance' }); return false }
   }
@@ -24,8 +25,17 @@ export async function guard(req, res, method) {
   if (a.length > 40) { res.status(429).json({ error: 'rate' }); return false }
   return true
 }
-export const base = () => (process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '')
-export const maxTokens = () => { const n = parseInt(process.env.AI_MAX_TOKENS || '', 10); return n > 0 && n <= 64000 ? n : 8192 }
+export const maxTokens = (site) => {
+  const env = parseInt(process.env.AI_MAX_TOKENS || '', 10)
+  const cfg = Number(site?.maxTokens)
+  const n = cfg > 0 ? cfg : (env > 0 ? env : 16384)
+  return Math.min(64000, n)
+}
+export const contextChars = (site) => {
+  const env = parseInt(process.env.AI_CONTEXT_CHARS || '', 10)
+  const cfg = Number(site?.contextChars)
+  return cfg > 0 ? cfg : (env > 0 ? env : 80000)
+}
 
 export function cleanMessages(raw) {
   if (!Array.isArray(raw)) return null
@@ -36,7 +46,7 @@ export function cleanMessages(raw) {
 }
 const sizeOf = (m) => (typeof m.content === 'string' ? m.content.length : (m.content || []).reduce((n, p) => n + (p?.type === 'text' ? String(p.text || '').length : 1500), 0))
 /** Keeps the newest messages that fit the character budget so long chats never overflow the model's context window. */
-export function fitMessages(messages, budget = parseInt(process.env.AI_CONTEXT_CHARS || '', 10) || 80000) {
+export function fitMessages(messages, budget = 80000) {
   // Older bulky messages are shortened first (file contents and long code), so follow-ups stay cheap and fast.
   const last2 = messages.length - 2
   const slim = messages.map((m, i) => {
@@ -69,8 +79,8 @@ export function context(b) {
   return `Current date and time: ${now} (timezone ${tz}).${name ? ` The user's name is ${name}.` : ''} You are running inside the Neo Ai app.`
 }
 
-export const provider = (body, signal) => fetch(`${base()}/chat/completions`, {
-  method: 'POST', headers: { Authorization: `Bearer ${process.env.AI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal
+export const provider = (cfg, body, signal) => fetch(`${cfg.baseUrl}/chat/completions`, {
+  method: 'POST', headers: { Authorization: `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal
 })
 
 export function classify(status, text) {
@@ -105,7 +115,7 @@ export function cleanWorkspace(raw) {
     content: typeof f?.content === 'string' ? f.content.slice(0, 400000) : '', lines: Number(f?.lines) || 0, version: Number(f?.version) || 1
   })).filter((f) => f.name)
 }
-export function workspaceBlock(files, budget = parseInt(process.env.AI_WORKSPACE_CHARS || '', 10) || 120000) {
+export function workspaceBlock(files, budget = 120000) {
   if (!files.length) return ''
   let used = 0; const parts = []; const omitted = []
   for (const f of files) { // newest first
@@ -124,18 +134,19 @@ export function logUsage(req, row) {
 
 // ---------------- image generation (dedicated endpoint, or the chat model itself) ----------------
 const imgUrl = (u) => (typeof u === 'string' && (/^https:\/\//.test(u) || /^data:image\/(png|jpe?g|webp|gif);base64,/.test(u)) ? u : null)
-export async function generateImage({ prompt, model, size = '1024x1024', signal }) {
-  const dedicated = process.env.AI_IMAGE_MODEL
+/** cfg: { baseUrl, apiKey, model, chatModel } resolved from the admin panel (or env fallback). */
+export async function generateImage({ prompt, model, size = '1024x1024', signal, cfg }) {
+  const dedicated = cfg?.model
   if (dedicated) {
-    const base = (process.env.AI_IMAGE_BASE_URL || process.env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '')
-    const r = await fetch(`${base}/images/generations`, { method: 'POST', headers: { Authorization: `Bearer ${process.env.AI_IMAGE_API_KEY || process.env.AI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: dedicated, prompt, n: 1, size }), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000) })
+    const base = (cfg?.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '')
+    const r = await fetch(`${base}/images/generations`, { method: 'POST', headers: { Authorization: `Bearer ${cfg?.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: dedicated, prompt, n: 1, size }), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000) })
     if (!r.ok) throw await providerError(r)
     const d = (await r.json()).data?.[0]; const u = imgUrl(d?.url) || (d?.b64_json ? imgUrl(`data:image/png;base64,${d.b64_json}`) : null)
     if (!u) throw Object.assign(new Error('image_failed'), { code: 'image_failed' })
     return [u]
   }
   // No dedicated image model: ask the chat model itself to output an image (works for models with native image output).
-  const r = await provider({ model: process.env.AI_IMAGE_CHAT_MODEL || model, stream: false, modalities: ['image', 'text'], messages: [{ role: 'user', content: prompt }] }, signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000))
+  const r = await provider({ baseUrl: cfg?.baseUrl, apiKey: cfg?.apiKey }, { model: cfg?.chatModel || model, stream: false, modalities: ['image', 'text'], messages: [{ role: 'user', content: prompt }] }, signal ? AbortSignal.any([signal, AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000))
   if (!r.ok) { const e = await providerError(r); throw Object.assign(e, e.code === 'provider_error' || e.code === 'context' ? { code: 'image_unsupported' } : {}) }
   const msg = (await r.json()).choices?.[0]?.message || {}
   const urls = []
@@ -151,10 +162,21 @@ export async function generateImage({ prompt, model, size = '1024x1024', signal 
 const CONTINUE = 'Continue exactly from where your previous message stopped. Output only the continuation: no greeting, no repetition, no explanation. If you were inside a code block, keep writing the code without opening a new code fence, and close the fence when the file is complete.'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function openStream({ model, temperature, msgs, tok, signal }) {
+/** True when the text ends inside an unterminated ``` fence (a file that was cut off). Mirrors the client's parseBlocks scan. */
+export function hasOpenFence(text) {
+  let fence = 0
+  for (const ln of String(text).split('\n')) {
+    const m = /^\s{0,3}(`{3,})/.exec(ln)
+    if (!fence && m) { fence = m[1].length; continue }
+    if (fence && new RegExp('^\\s{0,3}`{' + fence + ',}\\s*$').test(ln)) fence = 0
+  }
+  return fence > 0
+}
+
+async function openStream(cfg, { model, temperature, msgs, tok, signal }) {
   let t = tok
   for (let tries = 0; ; tries++) {
-    const up = await provider({ model, temperature, max_tokens: t, stream: true, messages: msgs }, signal)
+    const up = await provider(cfg, { model, temperature, max_tokens: t, stream: true, messages: msgs }, signal)
     if (up.ok) return up
     const e = await providerError(up)
     if (e.code === 'context' && t > 1024) { t = Math.max(1024, Math.floor(t / 2)); continue }
@@ -164,17 +186,18 @@ async function openStream({ model, temperature, msgs, tok, signal }) {
 }
 
 /**
- * Streams the final answer with no artificial length limit: whenever the provider stops because of its output limit,
- * the answer is continued automatically (seamlessly, even inside a code block) until it is really finished, the time
- * budget is used up, or the client asks to continue later. Also survives mid-stream network failures and refusal-style answers.
+ * Streams the final answer with no artificial length limit: whenever the provider stops because of its output limit —
+ * or stops early while a code fence is still open (half-written file) — the answer is continued automatically
+ * (seamlessly, even inside a code block) until it is really finished, the time budget is used up, or the client asks to continue later.
+ * Also survives mid-stream network failures and refusal-style answers.
  * Returns { finish, full, cut } where cut=true means the text is unfinished and can be resumed.
  */
-export async function streamAnswer({ model, temperature, system, messages, send, signal, resumeFrom = '', deadline = Date.now() + 235000, refusal = null }) {
-  let full = resumeFrom; let loops = 0; let budget = maxTokens(); let boosted = false; let retries = 0; let nudged = false
+export async function streamAnswer({ model, temperature, system, messages, send, signal, resumeFrom = '', deadline = Date.now() + 235000, refusal = null, cfg, maxTok }) {
+  let full = resumeFrom; let loops = 0; let budget = maxTok || maxTokens(); let boosted = false; let retries = 0; let nudged = false
   for (;;) {
     const cont = full.length > 0
     const msgs = [{ role: 'system', content: system }, ...messages, ...(nudged ? [{ role: 'user', content: refusal.nudge }] : []), ...(cont ? [{ role: 'assistant', content: full }, { role: 'user', content: CONTINUE }] : [])]
-    const up = await openStream({ model, temperature, msgs, tok: budget, signal })
+    const up = await openStream(cfg, { model, temperature, msgs, tok: budget, signal })
     const reader = up.body.getReader(); const dec = new TextDecoder(); let buf = ''; let finish = ''; let added = 0; let head = ''; let lastThink = 0
     const hold = cont ? 40 : refusal && !nudged ? 220 : 0; let headDone = hold === 0; let restart = false
     const emit = (c) => { full += c; added += c.length; send({ type: 'delta', text: c }) }
@@ -212,7 +235,7 @@ export async function streamAnswer({ model, temperature, system, messages, send,
     if (restart) { nudged = true; send({ type: 'retry' }); continue }
     if (!added && !cont) { // some providers return nothing when streaming: retry once without streaming
       try {
-        const r2 = await provider({ model, temperature, max_tokens: budget, stream: false, messages: msgs }, signal)
+        const r2 = await provider(cfg, { model, temperature, max_tokens: budget, stream: false, messages: msgs }, signal)
         if (r2.ok) { const jj = await r2.json(); const t = jj.choices?.[0]?.message?.content; if (typeof t === 'string' && t) { emit(t); finish = jj.choices[0].finish_reason || 'stop' } }
       } catch (e) { if (signal?.aborted) throw e }
     }
@@ -222,6 +245,9 @@ export async function streamAnswer({ model, temperature, system, messages, send,
       if (loops < 14 && Date.now() < deadline) { loops++; send({ type: 'continuing' }); continue }
       return { finish: 'length', full, cut: true }
     }
+    // Some providers stop early ("stop") while a code fence is still open — the file would arrive half-written.
+    // Continue seamlessly (bounded) so files are always complete.
+    if (finish === 'stop' && !signal?.aborted && hasOpenFence(full) && loops < 17 && Date.now() < deadline) { loops++; send({ type: 'continuing' }); continue }
     return { finish, full, cut: false }
   }
 }

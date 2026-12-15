@@ -1,6 +1,7 @@
-import { AGENT_SYSTEM_PROMPT, CORE_SYSTEM_PROMPT, SEARCH_RULES, IMAGE_BLOCK } from '../ai/system-prompt.js'
-import { guard, cleanMessages, fitMessages, cleanWorkspace, workspaceBlock, modelOf, tempOf, textOf, context, provider, providerError, streamAnswer, generateImage, logUsage } from '../lib.js'
-import { TOOLS, TOOL_DOCS, availableTools, describe, commonsImages, validateImages } from '../tools.js'
+import { AGENT_SYSTEM_PROMPT, CORE_BASE_SYSTEM_PROMPT, FORMAT_RULES, AGENT_RULES, SEARCH_RULES, IMAGE_BLOCK } from '../ai/system-prompt.js'
+import { guard, cleanMessages, fitMessages, cleanWorkspace, workspaceBlock, modelOf, tempOf, textOf, context, provider, providerError, streamAnswer, generateImage, logUsage, maxTokens, contextChars } from '../lib.js'
+import { getSetting, getSite, resolveModel, providerById, defaultProvider, tavilyKey } from '../config.js'
+import { TOOLS, TOOL_DOCS, availableTools, setSearchKey, describe, commonsImages, validateImages } from '../tools.js'
 
 // One pipeline for every message. mode: chat | agent. web / image are the plugin switches (both default ON).
 // Principle: best source first, fallback only when empty; every event sent to the client reflects a real operation.
@@ -20,11 +21,11 @@ function cleanArgs(tool, a = {}) {
   return o
 }
 
-async function planWithModel({ model, base, b, messages, agent, tools, signal }) {
+async function planWithModel({ model, cfg, base, b, messages, agent, tools, signal }) {
   const hist = messages.slice(-6).map((m) => `${m.role}: ${textOf(m.content).slice(0, 500)}`).join('\n')
   const tz = typeof b.tz === 'string' ? b.tz.slice(0, 60) : 'UTC'
   const docs = tools.map((t) => `- ${t}: ${TOOL_DOCS[t]}`).join('\n')
-  const up = await provider({ model, temperature: 0, max_tokens: 600, stream: false, messages: [
+  const up = await provider(cfg, { model, temperature: 0, max_tokens: 600, stream: false, messages: [
     { role: 'system', content: `${base}\n\n${context(b)}` },
     { role: 'user', content: `Conversation:\n${hist}\n\nUser timezone: ${tz} (if the user asks about weather/time/local info without naming a place, use the main city of that timezone).\n\nAvailable tools:\n${docs}\n\nChoose the BEST single source for this request first; prefer a specialised tool over general search. Add more steps only when truly needed: mark "fallback":true if a step should run only when the earlier ones returned nothing. At most ${agent ? 5 : 2} steps, each with a short "why" (in the user's language). If the request needs no live data or tools (chit-chat, general knowledge, coding, writing), return an empty steps list.\nAlso return "images": up to ${agent ? 4 : 3} short ENGLISH picture-search queries, one per visual subtopic (places, landmarks, animals, products, people, food, art, objects, historical events…), or [] if pictures would not help.\nReply with ONLY JSON: {"summary":"one short sentence","steps":[{"tool":"name","args":{},"fallback":false,"why":"..."}],"images":["..."]}` }] }, signal)
   if (!up.ok) throw await providerError(up)
@@ -37,9 +38,9 @@ async function planWithModel({ model, base, b, messages, agent, tools, signal })
   }
 }
 
-async function craftImagePrompt({ model, base, b, goal, signal }) {
+async function craftImagePrompt({ model, cfg, base, b, goal, signal }) {
   try {
-    const up = await provider({ model, temperature: 0.7, max_tokens: 300, stream: false, messages: [
+    const up = await provider(cfg, { model, temperature: 0.7, max_tokens: 300, stream: false, messages: [
       { role: 'system', content: `${base}\n\n${context(b)}` },
       { role: 'user', content: `Write ONE detailed English prompt for an image generator that fulfils this request (subject, style, composition, lighting, colours, mood; no text overlays unless asked). Reply with the prompt only.\n\nRequest: ${goal}` }] }, signal)
     if (!up.ok) throw await providerError(up)
@@ -48,13 +49,34 @@ async function craftImagePrompt({ model, base, b, goal, signal }) {
   } catch (e) { if (signal?.aborted || e.code === 'quota') throw e; return goal }
 }
 
+/** Image endpoint config: admin panel (site.image) → env fallback → null when unavailable. */
+export async function imageCfg(site) {
+  site = site || await getSite()
+  const prov = async (id) => (id ? await providerById(id) : await defaultProvider())
+  if (site?.image?.enabled) {
+    const p = await prov(site.image.providerId)
+    if (p) return { baseUrl: p.baseUrl, apiKey: p.apiKey, model: site.image.model || '', chatModel: site.image.chatModel || '' }
+  }
+  if (process.env.AI_IMAGE_MODEL || process.env.AI_IMAGE_CHAT_MODEL) {
+    const p = await defaultProvider()
+    return { baseUrl: (process.env.AI_IMAGE_BASE_URL || p?.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, ''), apiKey: process.env.AI_IMAGE_API_KEY || p?.apiKey || process.env.AI_API_KEY || '', model: process.env.AI_IMAGE_MODEL || '', chatModel: process.env.AI_IMAGE_CHAT_MODEL || '' }
+  }
+  return null
+}
+
 export default async function handler(req, res) {
   if (!(await guard(req, res, 'POST'))) return
   const b = req.body && typeof req.body === 'object' ? req.body : {}
-  const cleaned = cleanMessages(b.messages); const model = modelOf(b)
-  if (!cleaned || !model) return res.status(400).json({ error: 'invalid' })
-  const messages = fitMessages(cleaned)
-  const agent = b.mode === 'agent'; const web = b.web !== false; const imagePlugin = b.image !== false
+  const cleaned = cleanMessages(b.messages); const asked = modelOf(b)
+  if (!cleaned || !asked) return res.status(400).json({ error: 'invalid' })
+  const site = await getSite()
+  const resolved = await resolveModel(asked)
+  if (!resolved) { res.status(500).json({ error: 'config' }); return }
+  const model = resolved.upstream
+  const messages = fitMessages(cleaned, contextChars(site))
+  const agent = b.mode === 'agent'; const web = b.web !== false
+  const icfg = await imageCfg(site)
+  let imagePlugin = b.image !== false && !!icfg
   const resume = typeof b.resume === 'string' ? b.resume.slice(0, 600000) : ''
   const ctrl = new AbortController(); res.on('close', () => ctrl.abort())
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' })
@@ -62,9 +84,13 @@ export default async function handler(req, res) {
   const send = (o) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(o)}\n\n`) }
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')
   const goal = textOf(lastUser?.content).slice(0, 1500)
-  const base = agent ? AGENT_SYSTEM_PROMPT : CORE_SYSTEM_PROMPT
+  // system prompt: per-model override → global prompt from the admin panel → built-in default. Rendering rules are always appended.
+  const globalPrompt = typeof (await getSetting('system_prompt', '')) === 'string' ? (await getSetting('system_prompt', '')).trim() : ''
+  const coreBase = resolved.prompt || globalPrompt || CORE_BASE_SYSTEM_PROMPT
+  const base = `${coreBase}\n\n${FORMAT_RULES}${agent ? `\n\n${AGENT_RULES}` : ''}`
   const turns = messages.filter((m) => m.role === 'user').length
   const t0 = Date.now(); let toolCount = 0; let out = ''
+  setSearchKey(await tavilyKey())
 
   try {
     const tools = web ? availableTools() : []
@@ -77,8 +103,8 @@ export default async function handler(req, res) {
       if (imagePlugin && IMGINTENT.test(goal) && !NOT_IMG.test(goal)) {
         send({ type: 'step', id: 'img', label: 'image', status: 'running', detail: clip(goal, 80) }); send({ type: 'imagePending', prompt: clip(goal, 200) })
         try {
-          const prompt = await craftImagePrompt({ model, base, b, goal, signal: ctrl.signal })
-          generated = await generateImage({ prompt, model, signal: ctrl.signal })
+          const prompt = await craftImagePrompt({ model, cfg: resolved.provider, base, b, goal, signal: ctrl.signal })
+          generated = await generateImage({ prompt, model, signal: ctrl.signal, cfg: icfg })
           send({ type: 'generated', urls: generated, prompt }); send({ type: 'step', id: 'img', status: 'done', detail: clip(prompt, 100) }); toolCount++
           genNote = `An image was generated from this prompt and is ALREADY displayed to the user: "${prompt}". Reply with one or two warm sentences about it (do not repeat the prompt, do not paste URLs); offer a variation.`
         } catch (e) {
@@ -95,7 +121,7 @@ export default async function handler(req, res) {
         if (urls.length && tools.includes('read')) plan = { summary: '', steps: urls.map((u) => ({ tool: 'read', args: { url: u }, fallback: false, why: '' })), images: [] }
         else if (agent || LIVE.test(goal)) {
           if (agent) send({ type: 'step', id: 'plan', label: 'plan', status: 'running' })
-          try { plan = await planWithModel({ model, base, b, messages, agent, tools, signal: ctrl.signal }) } catch (e) {
+          try { plan = await planWithModel({ model, cfg: resolved.provider, base, b, messages, agent, tools, signal: ctrl.signal }) } catch (e) {
             if (ctrl.signal.aborted) return
             if (e.code === 'quota' || e.code === 'rate' || e.code === 'provider_auth') throw e
             plan = { summary: '', steps: tools.includes('search') ? [{ tool: 'search', args: { query: goal.slice(0, 200) }, fallback: false, why: '' }] : [], images: [] }
@@ -162,7 +188,7 @@ export default async function handler(req, res) {
       imgs.length ? `${IMAGE_BLOCK}\n${imgs.map((x, i) => `(${i + 1}) ${x.url} — ${x.description || 'picture'}`).join('\n')}` : '',
       genNote
     ].filter(Boolean).join('\n\n')
-    const ws = workspaceBlock(cleanWorkspace(b.workspace))
+    const ws = workspaceBlock(cleanWorkspace(b.workspace), Number(site?.workspaceChars) || parseInt(process.env.AI_WORKSPACE_CHARS || '', 10) || 120000)
     const system = `${base}\n\n${context(b)} Conversation turns so far: ${turns}.\n${state.join(' ')}${ws ? `\n\n${ws}` : ''}${block ? `\n\n${block}` : ''}`
 
     // "thinking" feedback for reasoning models
@@ -174,7 +200,7 @@ export default async function handler(req, res) {
     }
     send({ type: 'step', id: 'answer', label: 'answer', status: 'running' })
     const toolsOn = sources.length || imgs.length || notes.length || generated.length || genNote
-    const { finish, cut, full } = await streamAnswer({ model, temperature: tempOf(b), system, messages, send: sendA, signal: ctrl.signal, resumeFrom: resume, refusal: toolsOn && !resume ? { re: REFUSAL, nudge: NUDGE } : null })
+    const { finish, cut, full } = await streamAnswer({ model, temperature: tempOf(b), system, messages, send: sendA, signal: ctrl.signal, resumeFrom: resume, refusal: toolsOn && !resume ? { re: REFUSAL, nudge: NUDGE } : null, cfg: resolved.provider, maxTok: maxTokens(site) })
     send({ type: 'step', id: 'answer', status: 'done' })
 
     // the model asked for an image itself with an ```image block
@@ -183,12 +209,12 @@ export default async function handler(req, res) {
       const prompt = m && clip(m[1].replace(/^\s*prompt:\s*/i, ''), 900)
       if (prompt) {
         send({ type: 'step', id: 'img', label: 'image', status: 'running', detail: clip(prompt, 80) }); send({ type: 'imagePending', prompt: clip(prompt, 200) })
-        try { const urls = await generateImage({ prompt, model, signal: ctrl.signal }); send({ type: 'generated', urls, prompt }); send({ type: 'step', id: 'img', status: 'done' }); toolCount++ }
+        try { const urls = await generateImage({ prompt, model, signal: ctrl.signal, cfg: icfg }); send({ type: 'generated', urls, prompt }); send({ type: 'step', id: 'img', status: 'done' }); toolCount++ }
         catch (e) { if (!ctrl.signal.aborted) { send({ type: 'imageError', code: e.code || 'image_failed' }); send({ type: 'step', id: 'img', status: 'error' }) } }
       }
     }
     send({ type: 'finish', reason: finish, cut }); send({ type: 'done', ms: Date.now() - t0 })
-    logUsage(req, { model, mode: agent ? 'agent' : 'chat', chars_in: system.length + messages.reduce((n, m) => n + textOf(m.content).length, 0), chars_out: out.length, tools: toolCount, ms: Date.now() - t0 })
+    logUsage(req, { model: resolved.entry?.name || model, mode: agent ? 'agent' : 'chat', chars_in: system.length + messages.reduce((n, m) => n + textOf(m.content).length, 0), chars_out: out.length, tools: toolCount, ms: Date.now() - t0 })
   } catch (e) {
     console.error('agent error', e?.code, e?.message)
     if (!ctrl.signal.aborted) send({ type: 'error', code: e.code || 'provider_error', mins: e.mins, partial: out.length > 0 })

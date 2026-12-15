@@ -6,6 +6,7 @@ import type { Page } from '../types'
 import { Brand, Logo } from './Logo'
 import { ConvRow } from './ConvRow'
 import { ProfileMenu } from './ProfileMenu'
+import { AnnBanner } from './Announce'
 
 function Nav({ icon, label, page, collapsed }: { icon: ReactNode; label: string; page: Page; collapsed: boolean }) {
   const { page: cur, go } = useApp()
@@ -17,7 +18,7 @@ function Nav({ icon, label, page, collapsed }: { icon: ReactNode; label: string;
 }
 
 function Body({ collapsed }: { collapsed: boolean }) {
-  const { t, convs, newChat, s, sidebarCollapsed, setSidebarCollapsed, setDrawer } = useApp()
+  const { t, convs, newChat, s, sidebarCollapsed, setSidebarCollapsed, setDrawer, annsFor, annAck } = useApp()
   const [q, setQ] = useState('')
   const list = convs.filter((c) => c.title.toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.updated - a.updated)
   const pinned = list.filter((c) => c.pinned); const recent = list.filter((c) => !c.pinned)
@@ -42,6 +43,7 @@ function Body({ collapsed }: { collapsed: boolean }) {
           </>
         )}
       </div>
+      {!collapsed && annsFor('sidebar').slice(0, 1).map((a) => <AnnBanner key={a.id} a={a} compact onDismiss={() => annAck(a.id)} />)}
       <div className="space-y-1 border-t border-line pt-3">
         <Nav collapsed={collapsed} page="settings" label={t('settings')} icon={<Cog size={ic} />} />
         <Nav collapsed={collapsed} page="about" label={t('about')} icon={<Info size={ic} />} />

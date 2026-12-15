@@ -1,4 +1,4 @@
-import type { Msg, ModelInfo, Settings } from '../types'
+import type { Announcement, Msg, ModelInfo, Settings } from '../types'
 
 import { compactForApi, type Workspace } from './workspace'
 
@@ -31,6 +31,11 @@ export async function fetchModels(): Promise<{ models: ModelInfo[]; features: { 
   if (!r.ok) throw new Error(await errMsg(r))
   const j = await r.json()
   return { models: j.models as ModelInfo[], features: { search: !!j.features?.search, images: !!j.features?.images } }
+}
+
+/** Active announcements/offers from the admin panel (public — shown to guests and users alike). */
+export async function fetchAnnouncements(): Promise<Announcement[]> {
+  try { const r = await fetch('/api/public'); if (!r.ok) return []; return ((await r.json()).announcements || []) as Announcement[] } catch { return [] }
 }
 
 async function readSSE(r: Response, onData: (j: any) => void) {

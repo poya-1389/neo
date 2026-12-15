@@ -13,7 +13,10 @@ async function cached(key, ttl, fn) {
   const h = cache.get(key); if (h && Date.now() - h.t < ttl) return h.v
   const v = await fn(); cache.set(key, { t: Date.now(), v }); if (cache.size > 300) cache.delete(cache.keys().next().value); return v
 }
-export const hasSearchKey = () => !!process.env.TAVILY_API_KEY
+// Tavily key: env fallback + the admin panel can override it per request (server/routes/agent.js).
+let SEARCH_KEY = process.env.TAVILY_API_KEY || process.env.TAVILY_KEY || ''
+export const setSearchKey = (k) => { if (typeof k === 'string' && k.trim()) SEARCH_KEY = k.trim() }
+export const hasSearchKey = () => !!SEARCH_KEY
 const str = (v, n = 120) => String(v ?? '').trim().slice(0, n)
 
 const WMO = { 0: 'clear sky', 1: 'mainly clear', 2: 'partly cloudy', 3: 'overcast', 45: 'fog', 48: 'rime fog', 51: 'light drizzle', 53: 'drizzle', 55: 'heavy drizzle', 56: 'freezing drizzle', 57: 'heavy freezing drizzle', 61: 'light rain', 63: 'rain', 65: 'heavy rain', 66: 'freezing rain', 67: 'heavy freezing rain', 71: 'light snow', 73: 'snow', 75: 'heavy snow', 77: 'snow grains', 80: 'rain showers', 81: 'rain showers', 82: 'violent rain showers', 85: 'snow showers', 86: 'heavy snow showers', 95: 'thunderstorm', 96: 'thunderstorm with hail', 99: 'thunderstorm with heavy hail' }
@@ -67,7 +70,7 @@ async function wiki({ query, lang = 'en' }) {
 async function search({ query, topic, images }) {
   if (!hasSearchKey()) throw new Error('search not configured')
   const r = await fetch('https://api.tavily.com/search', {
-    method: 'POST', headers: { Authorization: `Bearer ${process.env.TAVILY_API_KEY}`, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { Authorization: `Bearer ${SEARCH_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ query: str(query, 300), max_results: 6, search_depth: 'basic', topic: topic === 'news' ? 'news' : 'general', include_answer: 'basic', include_images: !!images, include_image_descriptions: !!images }), signal: AbortSignal.timeout(20000)
   })
   if (!r.ok) throw new Error('HTTP ' + r.status)
@@ -83,7 +86,7 @@ async function search({ query, topic, images }) {
 async function read({ url }) {
   if (!hasSearchKey()) throw new Error('reader not configured')
   const u = new URL(str(url, 500)); if (!/^https?:$/.test(u.protocol)) throw new Error('bad url')
-  const r = await fetch('https://api.tavily.com/extract', { method: 'POST', headers: { Authorization: `Bearer ${process.env.TAVILY_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: [u.href] }), signal: AbortSignal.timeout(25000) })
+  const r = await fetch('https://api.tavily.com/extract', { method: 'POST', headers: { Authorization: `Bearer ${SEARCH_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ urls: [u.href] }), signal: AbortSignal.timeout(25000) })
   if (!r.ok) throw new Error('HTTP ' + r.status)
   const j = await r.json(); const item = j.results?.[0]
   if (!item?.raw_content) throw new Error('empty page')

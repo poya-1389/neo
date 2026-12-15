@@ -10,6 +10,7 @@ import { Mira } from '../components/Mira'
 import { Message } from '../components/Message'
 import { Composer } from '../components/Composer'
 import { TypingHeading } from '../components/TypingHeading'
+import { AnnBanner } from '../components/Announce'
 
 const friendly = (t: (k: string) => string, errText: (c: string) => string, code?: string, mins?: number) => (code === 'quota' && mins ? t('e_quota_min').replace('{n}', String(mins)) : errText(code || 'provider_error'))
 const RETRYABLE = new Set(['provider_down', 'provider_error', 'rate'])
@@ -37,7 +38,9 @@ function apply(m: Msg, e: any, t: (k: string) => string, errText: (c: string) =>
 const settle = (m: Msg): Msg => ({ ...m, imagePending: undefined, activity: m.activity?.map((x) => (x.status === 'running' ? { ...x, status: 'done' as const } : x)) })
 
 export default function Chat() {
-  const { s, t, convs, setConvs, activeId, setActiveId, setDraft, mode, plugins, errText } = useApp()
+  const { s, t, convs, setConvs, activeId, setActiveId, setDraft, mode, plugins, errText, annsFor, annAck } = useApp()
+  const [annHidden, setAnnHidden] = useState<Set<string>>(new Set())
+  const dismiss = (id: string) => setAnnHidden((o) => new Set(o).add(id))
   const [busy, setBusy] = useState(false); const abort = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null); const scroller = useRef<HTMLDivElement>(null); const stick = useRef(true)
   const conv = convs.find((c) => c.id === activeId)
@@ -60,7 +63,7 @@ export default function Chat() {
     let acc = resume || ''; let resumeText = resume || ''; let done = false; let lastErr: { code?: string } | null = null
     const blank = () => patchMsg(cid, aid, (m) => ({ ...m, content: '', activity: undefined, sources: undefined, gallery: undefined, error: undefined, cut: undefined, generated: undefined, imagePending: undefined, imageError: undefined }))
     try {
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 4; attempt++) {
         done = false; lastErr = null
         try {
           await streamAgent({ messages: base, s, mode, web: plugins.web, image: plugins.image, resume: resumeText || undefined, workspace, signal: ctrl.signal, onEvent: (e) => {
@@ -70,14 +73,14 @@ export default function Chat() {
             patchMsg(cid, aid, (m) => apply(m, e, t, errText))
           } })
         } catch (e) {
-          if (ctrl.signal.aborted || !(e instanceof TypeError) || attempt === 2) throw e // silent retries only for real network failures
+          if (ctrl.signal.aborted || !(e instanceof TypeError) || attempt === 3) throw e // silent retries only for real network failures
           if (acc) { resumeText = acc; patchMsg(cid, aid, (m) => ({ ...m, error: undefined })) } else blank()
           await new Promise((r) => setTimeout(r, 900)); continue
         }
         if (ctrl.signal.aborted) break
         const err = lastErr as { code?: string } | null
-        if (err && acc && attempt < 2 && RETRYABLE.has(err.code || '')) { resumeText = acc; patchMsg(cid, aid, (m) => ({ ...m, error: undefined })); await new Promise((r) => setTimeout(r, 1500)); continue } // hiccup in the middle of an answer: resume it automatically
-        if (!done && !err && attempt < 2) { if (acc) { resumeText = acc } else blank(); await new Promise((r) => setTimeout(r, 600)); continue } // stream ended unexpectedly
+        if (err && acc && attempt < 3 && RETRYABLE.has(err.code || '')) { resumeText = acc; patchMsg(cid, aid, (m) => ({ ...m, error: undefined })); await new Promise((r) => setTimeout(r, 1500)); continue } // hiccup in the middle of an answer: resume it automatically
+        if (!done && !err && attempt < 3) { if (acc) { resumeText = acc } else blank(); await new Promise((r) => setTimeout(r, 600)); continue } // stream ended unexpectedly
         break
       }
       if (!ctrl.signal.aborted) patchMsg(cid, aid, (m) => { const x = settle(m); return x.error ? x : !done ? (x.content ? { ...x, cut: true } : { ...x, error: t('connLost') }) : !x.content && !x.generated?.length && !x.imageError ? { ...x, error: t('emptyResp') } : x })
@@ -142,12 +145,15 @@ export default function Chat() {
             </button>
           ))}
         </div>
+        {annsFor('chat_empty').filter((a) => !annHidden.has(a.id)).slice(0, 2).map((a) => <div key={a.id} className="mt-3 px-2"><AnnBanner a={a} compact onDismiss={() => { dismiss(a.id); if (a.freq === 'once') annAck(a.id) }} /></div>)}
       </div>
     </div>
   )
 
+  const topAnns = annsFor('chat_top').filter((a) => !annHidden.has(a.id)).slice(0, 2)
   return (
     <div className="flex h-full flex-col">
+      {topAnns.length > 0 && <div className="mx-auto w-full max-w-3xl space-y-2 px-3 pt-3 sm:px-4">{topAnns.map((a) => <AnnBanner key={a.id} a={a} compact onDismiss={() => { dismiss(a.id); if (a.freq === 'once') annAck(a.id) }} />)}</div>}
       <div ref={scroller} className="flex-1 overflow-y-auto" onScroll={() => { const el = scroller.current!; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120 }}>
         <div className="mx-auto max-w-3xl space-y-7 px-4 py-6">
           {msgs.map((m, i) => <Message key={m.id} m={m} ws={ws} isLast={i === msgs.length - 1} streaming={busy && i === msgs.length - 1 && m.role === 'assistant'} busy={busy} onRegen={regen} onEdit={edit} onFeedback={feedback} onContinue={cont} onQuick={quick} />)}

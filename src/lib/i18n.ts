@@ -127,6 +127,11 @@ const D: Record<string, [string, string]> = {
   newPrompt: ['New prompt', 'پرامپت جدید'], title: ['Title', 'عنوان'], text: ['Prompt text', 'متن پرامپت'], use: ['Use', 'استفاده'], add: ['Add', 'افزودن'],
   noPrompts: ['No saved prompts yet.', 'هنوز پرامپتی ذخیره نشده است.'], messages: ['messages', 'پیام'], open: ['Open', 'باز کردن'],
   aboutText: ['Neo Ai is a premium AI assistant and agent workspace. It talks to your own AI provider through a secure serverless backend — your API key never reaches the browser.', 'نئو یک دستیار هوشمند و فضای کاری عامل‌های هوش مصنوعی است. از طریق یک بک‌اند امن serverless به ارائه‌دهنده‌ی خودتان وصل می‌شود و کلید API هرگز به مرورگر نمی‌رسد.'],
+  // admin-panel-facing features (user side)
+  tierFree: ['Free', 'رایگان'], tierPaid: ['Paid', 'پولی'], locked: ['Locked', 'قفل'],
+  lockedCount: ['{n} model(s) are locked by the admin', '{n} مدل توسط ادمین قفل شده است'],
+  annDontShow: ["Don't show again", 'دیگر نشان نده'], annOk: ['Got it', 'متوجه شدم'],
+  zipPreparing: ['Preparing archive…', 'در حال آماده‌سازی آرشیو…'], zipFiles: ['files', 'فایل'],
   you: ['You', 'شما'], expand: ['Expand', 'باز کردن'], collapse: ['Collapse', 'جمع کردن'], menu: ['Menu', 'منو']
 }
 export const tr = (lang: Lang, k: string) => D[k]?.[lang === 'fa' ? 1 : 0] ?? k

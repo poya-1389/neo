@@ -64,6 +64,8 @@ grant select, insert, update, delete on public.users, public.sessions, public.co
 
 alter table public.users add column if not exists role text not null default 'user';
 alter table public.users add column if not exists disabled boolean not null default false;
+alter table public.users add column if not exists disabled_until timestamptz;
+alter table public.users add column if not exists disabled_note text;
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'users_role_check') then
     alter table public.users add constraint users_role_check check (role in ('user', 'admin'));

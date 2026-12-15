@@ -5,11 +5,13 @@ import { useApp } from '../store'
 import { AuthError } from '../lib/auth'
 import { Mira } from './Mira'
 import { LegalModal } from './LegalModal'
+import { AnnBanner } from './Announce'
 
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function AuthScreen({ onClose }: { onClose?: () => void }) {
-  const { t, login, register } = useApp()
+  const { t, login, register, annsFor, annAck } = useApp()
+  const ann = annsFor('login')[0]
   const [tab, setTab] = useState<'in' | 'up'>('in'); const [step, setStep] = useState(1)
   const [f, setF] = useState({ username: '', password: '', confirm: '', name: '', birth: '', accepted: false })
   const [show, setShow] = useState(false); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [legal, setLegal] = useState(false)
@@ -59,7 +61,9 @@ export function AuthScreen({ onClose }: { onClose?: () => void }) {
             <motion.li key={n} initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: .25 + n * .12 }} className="flex items-center gap-3 text-sm"><span className="grid h-9 w-9 place-items-center rounded-xl bg-elev text-accent2">{i}</span>{x}</motion.li>))}</ul>
         </motion.div>
 
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .45, delay: .1 }} className="surface mx-auto w-full max-w-md rounded-3xl p-6 shadow-xl sm:p-8">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .45, delay: .1 }} className="mx-auto w-full max-w-md space-y-3">
+          {ann && <AnnBanner a={ann} compact onDismiss={() => annAck(ann.id)} />}
+          <div className="surface rounded-3xl p-6 shadow-xl sm:p-8">
           <div className="mb-5 flex flex-col items-center gap-1 lg:hidden"><Mira name="welcome" size={72} /><div className="text-xl font-semibold" dir="ltr">𝙽𝚎𝚘 𝙰𝚒</div></div>
           <div className="relative mb-6 flex rounded-xl bg-elev p-1 text-sm" role="tablist">
             {(['in', 'up'] as const).map((k) => (
@@ -107,6 +111,7 @@ export function AuthScreen({ onClose }: { onClose?: () => void }) {
           <div className="my-5 flex items-center gap-3 text-xs text-muted"><span className="h-px flex-1 bg-line" />{t('orWith')}<span className="h-px flex-1 bg-line" /></div>
           <div className="grid grid-cols-2 gap-2">{social.map(([n, i]) => (
             <button key={n} type="button" disabled className="btn btn-line !justify-between !py-2 text-xs" title={t('soon')}><span className="flex items-center gap-2">{i}{n}</span><span className="rounded bg-elev px-1.5 py-0.5 text-[.62rem] text-muted">{t('soon')}</span></button>))}</div>
+          </div>
         </motion.div>
       </div>
       <LegalModal open={legal} onClose={() => setLegal(false)} />

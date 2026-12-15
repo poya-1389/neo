@@ -1,26 +1,51 @@
 # 𝙽𝚎𝚘 𝙰𝚒 | هوش مصنوعی نئو
 
-React + TypeScript + Vite + Tailwind + Framer Motion, deployed on Vercel. API keys live only in server environment variables.
+React + TypeScript + Vite + Tailwind + Framer Motion, deployed on Vercel. Keys live server-side (env **or** the admin panel database).
 
-## Environment variables (Vercel → Settings → Environment Variables)
-| Name | Required | Purpose |
-|---|---|---|
-| `AI_API_KEY` | yes | Provider key (server only, never `VITE_`) |
-| `AI_BASE_URL` | yes | OpenAI-compatible endpoint, ending in `/v1` |
-| `AI_MODELS` | optional | Comma-separated model IDs when the provider's `/models` list is empty |
-| `AI_MAX_TOKENS` | optional | Max tokens per answer (default 8192) |
-| `TAVILY_API_KEY` | optional | Enables general web search + page reading. Weather, time, currency, Wikipedia and calculator work without it |
-| `AI_IMAGE_MODEL` | optional | Enables image creation (OpenAI-compatible `/images/generations`); optional `AI_IMAGE_BASE_URL`, `AI_IMAGE_API_KEY` |
-| `AI_CONTEXT_CHARS` | optional | Max history characters per request (default 80000) |
-| `SUPABASE_URL` | for accounts | Supabase project URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | for accounts | Supabase **service_role** key (server only, secret) |
-| `ACCESS_CODE` | optional | Extra shared code; not needed once accounts are enabled |
-| `NEO_WEBSITE_URL`, `NEO_TELEGRAM_URL`, `NEO_INSTAGRAM_URL`, `NEO_X_URL`, `NEO_GITHUB_URL`, `NEO_YOUTUBE_URL`, `NEO_DISCORD_URL` | optional | Public links shown on the About page (only valid https URLs appear) |
+## Admin panel — `https://YourAddress.vercel.app/admin`
+
+Password-protected (`ADMIN_PASSWORD` env var). If that variable is not set, you can sign in with a user account whose `role = 'admin'`:
+
+```sql
+update public.users set role = 'admin' where username = 'your_username';
+```
+
+### What the panel controls
+
+| Tab | Capability |
+|---|---|
+| **Dashboard** | Advanced stats: requests/chars/messages/users, 14-day chart, most-used models, active users (7d), avg response time |
+| **Models** | **Unlimited providers** (API base URL + its own key, unlimited count — replaces the single env pair). Full model manager: show/hide, display name, sub-text (free/paid), tags, lock/unlock, **per-model prompt**, **copy model**, add manually or pick from the provider's live model list |
+| **Announcements** | Admin-written messages with full Markdown (colour highlights, SVG icons, callouts, tables). Placements: startup modal, chat-top banner, empty-chat page, sidebar card, login screen. Show **once** (with "don't show again") or **every visit**, optional button + schedule (from/until) |
+| **Prompt** | The **global system prompt** lives here now — no more editing code. Per-model prompts live in the Models tab and **fully replace** the global one for that model |
+| **Users** | View users, disable **temporarily (until a date)** or **permanently**, re-enable, promote/demote admin, delete account (sessions are kicked immediately) |
+| **Settings** | Maintenance mode (+ message), access code, Tavily key, image creation (provider + model), max output tokens, history/workspace budgets |
+| **Audit log** | Every admin action is recorded |
+
+All admin mutations go through `/api/admin` (HttpOnly session cookie, HMAC-signed, same-origin + rate-limited). API keys are never returned to the browser (masked, `••••1234`).
+
+### Setup checklist
+
+1. Run `supabase/schema.sql` (or `migrations/002` + `migrations/003`) in Supabase → SQL Editor.
+2. Set `ADMIN_PASSWORD`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` in Vercel → redeploy.
+3. Open `/admin` → Models tab → add your provider (base URL + key) → pick models → Save.
+4. Optionally move image/search/tuning settings into the panel (Settings tab).
+
+## Vercel environment variables
+
+| Name | Status |
+|---|---|
+| `ADMIN_PASSWORD` | **required** — admin panel password |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | **required** — accounts + admin panel storage |
+| `AI_API_KEY`, `AI_BASE_URL`, `AI_PROVIDER_NAME`, `AI_MODELS` | fallback only — **safe to delete** once providers exist in the panel |
+| `AI_IMAGE_MODEL`, `AI_IMAGE_BASE_URL`, `AI_IMAGE_API_KEY`, `AI_IMAGE_CHAT_MODEL` | **safe to delete** once image is configured in the panel |
+| `TAVILY_API_KEY` | **safe to delete** once the key is stored in the panel |
+| `AI_MAX_TOKENS`, `AI_CONTEXT_CHARS`, `AI_WORKSPACE_CHARS` | **safe to delete** once set in the panel (defaults: 16384 / 80000 / 120000) |
+| `ACCESS_CODE` | **safe to delete** — the panel Settings tab has it |
+| `NEO_*_URL` (website/telegram/instagram/x/github/youtube/discord) | keep — public About-page links |
+| `NEO_DEBUG` | optional debugging |
 
 After changing variables: **Redeploy**.
-
-## Core role / system prompt
-`server/ai/system-prompt.js` — replace the `[TODO …]` string. Users can never see or change it.
 
 ## Run locally
 ```bash
@@ -32,40 +57,20 @@ npm i -g vercel && vercel dev
 ## Deploy
 Push to GitHub → Import in Vercel (Framework: Vite) → add the variables above → Deploy.
 
-## Troubleshooting
-- `/api/models` returns `{"models":[]}` → set `AI_MODELS`.
-- "web page instead of an API response" → `AI_BASE_URL` is wrong (needs `/v1`).
-- Long answers cut off → raise `AI_MAX_TOKENS`; functions are allowed 60 s (`vercel.json`).
-- Web search button disabled → `TAVILY_API_KEY` missing.
-- Sign-in screen never appears → `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` missing (app runs in guest mode).
-- Registration says something went wrong → `schema.sql` not run, or wrong service_role key (check Vercel function logs).
+## What's new in this update
 
-## Accounts & database (Supabase Free)
-1. Create a project at supabase.com (Free plan).
-2. SQL Editor → paste and run `supabase/schema.sql`.
-3. Project Settings → API: copy **Project URL** → `SUPABASE_URL`, and the **service_role** key → `SUPABASE_SERVICE_ROLE_KEY` (Vercel env, never in code or `VITE_`).
-4. Redeploy. Once both variables exist, sign-in is required and conversations are stored per account; without them the app runs without accounts.
-
-How it works: usernames + passwords are handled by Neo's own server (scrypt-hashed passwords, random session tokens stored hashed, HttpOnly/Secure/SameSite cookies, 5-failure lockout, rate limits). The browser never talks to the database; RLS is enabled with no policies, so public keys can access nothing. Up to 3 accounts can be signed in at once.
-
-## Delete these old files if they still exist in your repo
-`api/chat.ts`, `api/models.ts`, `api/chat.js`, `src/pages/Agent.tsx`
-
-## What the Agent uses
-Best source first, fallback only if empty: weather (Open-Meteo), time, currency (reference rates), Wikipedia, web search (Tavily), page reader (Tavily Extract), calculator. At most 5 sources (8 in Agent).
+1. **Answers no longer stop mid-sentence** — the server keeps continuing the answer when the provider stops early (even inside a code block), and the client auto-resumes dropped streams up to 4 attempts.
+2. **ZIP output** — the AI can pack files: it lists files in a ` ```zip filename=archive.zip ` block and the app builds a real `.zip` (download card) from the conversation's files. Any missing file is flagged, never invented.
+3. **Callouts fixed** — the stray `>` at the start of icon callouts (`> [!tip]`) is gone; Persian callout tags (`[!نکته]`, `[!هشدار]`…) now work too.
+4. **Tables rebuilt** — one consistent table engine with 7 styles (compare / pros-cons / numeric / timeline / key-value / zebra / plain), correct alignment, and reliable auto-style detection.
+5. **File cards fixed** — shorter code blocks (8+ lines) and any block with a filename tag reliably become downloadable file cards; workspace naming is now consistent between the renderer and the workspace.
+6. Manual "add model ID" moved from the user model selector to the admin panel.
 
 ## Files
 244 extensions, content-sniffed (the extension alone is never trusted): text/code/config, PDF, Word, Excel/ODS, PowerPoint, OpenDocument, EPUB, RTF, notebooks, ZIP-family archives (jar, mcpack, mcaddon, mrpack, apk, whl…) with Minecraft mod/plugin/pack detection, NBT (.nbt .dat .schem .litematic), gzip, images.
 
-## Running code
-JavaScript and Python run in the user's browser (Web Worker / Pyodide from jsDelivr) — never on the server. The Neo Terminal works on attached files.
-
-## What's new in this version
-- **Workspace (per-conversation memory)**: every file you attach or Neo creates is kept with versions (mario.html v1, v2, …) and sent to the AI on every turn, so it edits the real current file instead of rewriting from memory. File cards use the same filename the AI mentions in its text.
-- **No artificial limit + Continue**: long answers and code files auto-continue seamlessly (even inside a code block); if the time budget or a connection break stops it, a **Continue** button resumes exactly where it stopped. Mid-stream hiccups are retried automatically.
-- **Plugins menu** (Web search, Image creation, Terminal) — both plugins are ON by default for Chat and Agent.
-- **Image creation**: via `AI_IMAGE_MODEL` (OpenAI-compatible /images/generations) or, if not set, the selected chat model's own image output (`modalities`). Optional `AI_IMAGE_CHAT_MODEL`.
-- **Richer answers**: colour highlights `{{green|text}}`, SVG-icon callouts `> [!warning]`, table styles `{{table:compare}}`, section dividers, source chips with favicons, inline photos beside each section (verified to load), follow-up question/suggestion cards, live research timeline.
-
-## Admin panel — prepared
-Run `supabase/migrations/002_admin_ready.sql` once. It adds `users.role`/`users.disabled`, `app_settings`, `usage_events`, `audit_log`. The server already honours disabled accounts and a `maintenance` setting (`app_settings` key `maintenance` → `{"enabled":true}`), and logs one `usage_events` row per AI request (sizes only, never content). Make yourself admin: `update public.users set role = 'admin' where username = 'you';`
+## Troubleshooting
+- `/admin` says "needs Supabase" → `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` missing.
+- `/api/models` returns `{"models":[]}` → add models in the panel, or set `AI_MODELS` / add a provider whose `/models` works.
+- "web page instead of an API response" → the provider Base URL is wrong (must end in `/v1`).
+- Registration says something went wrong → schema not run, or wrong service_role key (check Vercel function logs).

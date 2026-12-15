@@ -8,7 +8,7 @@ export interface Workspace { files: WFile[]; names: Map<string, { name: string; 
 
 const EXT: Record<string, string> = { html: 'html', css: 'css', js: 'js', javascript: 'js', mjs: 'mjs', ts: 'ts', typescript: 'ts', tsx: 'tsx', jsx: 'jsx', python: 'py', py: 'py', json: 'json', sh: 'sh', bash: 'sh', sql: 'sql', svg: 'svg', md: 'md', markdown: 'md', csv: 'csv', java: 'java', kotlin: 'kt', c: 'c', cpp: 'cpp', 'c++': 'cpp', csharp: 'cs', cs: 'cs', go: 'go', rust: 'rs', php: 'php', xml: 'xml', yaml: 'yml', yml: 'yml', toml: 'toml', lua: 'lua', ruby: 'rb', swift: 'swift', dart: 'dart', mcfunction: 'mcfunction', properties: 'properties', gradle: 'gradle', bat: 'bat', ps1: 'ps1', dockerfile: 'Dockerfile', txt: 'txt', text: 'txt' }
 export const extOfLang = (lang: string) => EXT[lang.toLowerCase()] || (lang && /^[a-z0-9]{1,5}$/i.test(lang) ? lang.toLowerCase() : 'txt')
-const SPECIAL = new Set(['ask', 'suggest', 'image'])
+const SPECIAL = new Set(['ask', 'suggest', 'image', 'zip'])
 const FNAME = /^[\w@\-./]+\.[A-Za-z0-9]{1,8}$/
 
 export function parseBlocks(text: string): Block[] {
@@ -28,9 +28,9 @@ export function parseBlocks(text: string): Block[] {
 }
 function mk(info: string, code: string, start: number, end: number, closed: boolean): Block {
   const toks = info.split(/\s+/).filter(Boolean); const lang = (toks[0] || '').replace(/^\{|\}$/g, '').toLowerCase()
-  const m = /(?:file(?:name)?|name|title)\s*=\s*("([^"]+)"|'([^']+)'|(\S+))/i.exec(info)
+  const m = /(?:file(?:name)?|name|title)\s*[:=]\s*("([^"]+)"|'([^']+)'|([^\s]+))/i.exec(info)
   let name = m ? (m[2] || m[3] || m[4]) : undefined
-  if (!name && toks[1] && !toks[1].includes('=') && FNAME.test(toks[1])) name = toks[1]
+  if (!name && toks[1] && !toks[1].includes('=') && !toks[1].includes(':') && FNAME.test(toks[1])) name = toks[1]
   if (name) name = name.replace(/^\/+/, '').replace(/[\u0000-\u001f<>:"|?*\\]/g, '').slice(0, 100) || undefined
   return { lang, name, code, start, end, closed }
 }
@@ -38,7 +38,14 @@ function mk(info: string, code: string, start: number, end: number, closed: bool
 export function isFileBlock(b: Block): boolean {
   if (SPECIAL.has(b.lang)) return false
   const n = b.code.split('\n').length
-  return !!b.name || n >= 14 || (b.lang === 'html' && n >= 6)
+  return !!b.name || n >= 8 || (b.lang === 'html' && n >= 6)
+}
+
+/** Name used when a block qualifies as a file but has no entry in the workspace names map (fallback for consistency). */
+export function defaultName(lang: string, code: string): string {
+  const ext = extOfLang(lang)
+  if (lang === 'html') { const t = /<title>\s*([A-Za-z0-9 _-]{1,30})\s*<\/title>/i.exec(code)?.[1]?.trim().replace(/\s+/g, '-'); if (t) return `${t}.html`; return 'index.html' }
+  return `neo-file.${ext}`
 }
 
 /** Name for an untagged block: a filename the text mentions (so the card matches what the AI said), else a similar file to update, else a default. */
