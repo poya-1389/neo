@@ -12,11 +12,12 @@ export async function getSetting(key, fallback = null) {
 }
 export async function setSetting(key, value, actor = null) {
   cache.delete(key)
-  await db('POST', 'app_settings?on_conflict=key', { key, value, updated_at: new Date().toISOString(), updated_by: actor }, 'resolution=merge-duplicates,return=minimal')
+  await db('POST', 'app_settings?on_conflict=key', { key, value, updated_at: new Date().toISOString(), updated_by: actor || null }, 'resolution=merge-duplicates,return=minimal')
 }
 export const dropCache = (key) => cache.delete(key)
 
 // ---------------- providers (unlimited API bases, each with its own key) ----------------
+import { providerKind, normalizeBase } from './discover.js'
 const clean = (u) => String(u || '').trim().replace(/\/+$/, '')
 export async function getProviders() {
   const envBase = clean(process.env.AI_BASE_URL) || 'https://api.openai.com/v1'
@@ -26,10 +27,10 @@ export async function getProviders() {
   if (Array.isArray(saved) && saved.length) {
     list = saved.filter((x) => x && typeof x.baseUrl === 'string' && typeof x.apiKey === 'string').map((x, i) => ({
       id: String(x.id || `p${i}`), name: String(x.name || '').slice(0, 60) || `Provider ${i + 1}`,
-      baseUrl: clean(x.baseUrl), apiKey: String(x.apiKey), enabled: x.enabled !== false
+      baseUrl: normalizeBase(clean(x.baseUrl)), apiKey: String(x.apiKey), enabled: x.enabled !== false, kind: providerKind(clean(x.baseUrl))
     }))
   }
-  if (!list.length && envKey) list = [{ id: 'default', name: process.env.AI_PROVIDER_NAME || 'Default', baseUrl: envBase, apiKey: envKey, enabled: true }]
+  if (!list.length && envKey) list = [{ id: 'default', name: process.env.AI_PROVIDER_NAME || 'Default', baseUrl: normalizeBase(envBase), apiKey: envKey, enabled: true, kind: providerKind(envBase) }]
   return list.filter((x) => x.baseUrl && x.apiKey)
 }
 export async function providerById(id) {
@@ -82,7 +83,7 @@ export async function resolveModel(id) {
 
 // ---------------- site settings (toggles, keys, limits, image) ----------------
 export async function getSite() {
-  const v = await getSetting<Site>('site', {})
+  const v = await getSetting('site', {})
   return v && typeof v === 'object' ? v : {}
 }
 export async function accessCode() {

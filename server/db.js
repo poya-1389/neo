@@ -11,7 +11,12 @@ export async function db(method, path, body, prefer = 'return=representation') {
     body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15000)
   })
   const txt = await r.text()
-  if (!r.ok) { const e = new Error(`db ${r.status}`); e.status = r.status; console.error('db error', r.status, path.split('?')[0], txt.slice(0, 300)); throw e }
+  if (!r.ok) {
+    let msg = String(txt || '').slice(0, 160)
+    try { msg = JSON.parse(txt).message || msg } catch { /* keep raw text */ }
+    const e = new Error(`db ${r.status}: ${msg}`); e.status = r.status
+    console.error('db error', r.status, path.split('?')[0], txt.slice(0, 300)); throw e
+  }
   return txt ? JSON.parse(txt) : null
 }
 export const eq = (v) => encodeURIComponent(String(v))

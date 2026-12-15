@@ -8,19 +8,24 @@ export interface SiteCfg { maintenance?: { enabled?: boolean; message?: string }
 export interface UserRow { id: string; username: string; display_name: string; role: string; disabled: boolean; disabled_until: string | null; disabled_note: string | null; created_at: string; requests30?: number; chars30?: number; lastSeen?: string }
 export interface Snapshot { providers: Provider[]; models: MEntry[]; announcements: Ann[]; site: SiteCfg; prompt: string; env: Record<string, boolean>; actorId?: string }
 
-export class AdminError extends Error { constructor(public code: string, public status: number) { super(code) } }
+export class AdminError extends Error { constructor(public code: string, public status: number, public detail?: string) { super(code) } }
 
 export async function admGet(section: string): Promise<any> {
   const r = await fetch(`/api/admin?section=${section}`, { credentials: 'same-origin' })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw new AdminError(typeof j.error === 'string' ? j.error : 'server_error', r.status)
+  if (!r.ok) throw new AdminError(typeof j.error === 'string' ? j.error : 'server_error', r.status, typeof j.detail === 'string' ? j.detail : undefined)
   return j
 }
 export async function admPost(body: object): Promise<any> {
   const r = await fetch('/api/admin', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw new AdminError(typeof j.error === 'string' ? j.error : 'server_error', r.status)
+  if (!r.ok) throw new AdminError(typeof j.error === 'string' ? j.error : 'server_error', r.status, typeof j.detail === 'string' ? j.detail : undefined)
   return j
+}
+/** Human-readable error line: localized base text + the real server detail (if any). */
+export const errLine = (e: unknown, base: string): string => {
+  const d = (e as AdminError)?.detail
+  return d && typeof d === 'string' ? `${base} — ${d}` : base
 }
 export const uid = () => 'x' + Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4)
 

@@ -1,5 +1,6 @@
 import { guard, classify } from '../lib.js'
 import { getProviders, getModelsConfig, getSite } from '../config.js'
+import { discoverModels } from '../discover.js'
 import { setSearchKey, hasSearchKey } from '../tools.js'
 
 const SKIP = /embed|whisper|tts|moderation|dall-e|davinci|babbage|transcribe|image|realtime|audio/i
@@ -10,15 +11,10 @@ const TTL = 600000
 async function discover(p, force = false) {
   const hit = disc.get(p.id)
   if (!force && hit && Date.now() - hit.t < TTL) return hit.models
-  let models = []
-  try {
-    const r = await fetch(`${p.baseUrl}/models`, { headers: { Authorization: `Bearer ${p.apiKey}` }, signal: AbortSignal.timeout(15000) })
-    if (r.ok) {
-      const j = await r.json()
-      const list = Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : Array.isArray(j) ? j : []
-      models = list.filter((m) => typeof m?.id === 'string').map((m) => ({ id: m.id, owner: m.owned_by, description: typeof m.description === 'string' ? m.description.slice(0, 220) : undefined, context: Number(m.context_length || m.context_window || m.max_context_length) || undefined }))
-    } else { const t = await r.text(); console.error('models error', p.id, r.status, t.slice(0, 200)) }
-  } catch (e) { console.error('models discover failed', p.id, e?.message) }
+  // shared helper: OpenAI-compatible providers + Google Gemini (native x-goog-api-key list, then the /openai layer)
+  const res = await discoverModels(p.baseUrl, p.apiKey)
+  if (!res.ok && res.status) console.error('models error', p.id, res.status, res.detail)
+  const models = res.models
   disc.set(p.id, { t: Date.now(), models })
   return models
 }

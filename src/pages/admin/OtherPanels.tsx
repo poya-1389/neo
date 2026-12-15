@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { ChevronDown, Megaphone, Plus, Search, Trash2 } from 'lucide-react'
 import { useApp } from '../../store'
 import { AnnBody } from '../../components/Announce'
-import { Area, Btn, Field, Input, Toggle, admGet, admPost, dateStr, num, type Ann, type SiteCfg, type UserRow } from './ui'
+import { Area, Btn, Field, Input, Toggle, admGet, admPost, dateStr, errLine, num, type Ann, type SiteCfg, type UserRow } from './ui'
 
 const g = (L: Record<string, string>, k: string, n?: Record<string, string | number>) => { let v = L[k] || k; if (n) for (const [a, b] of Object.entries(n)) v = v.replace(`{${a}}`, String(b)); return v }
 const PL: [string, string][] = [['startup', 'annStart'], ['chat_top', 'annChatTop'], ['chat_empty', 'annChatEmpty'], ['sidebar', 'annSidebar'], ['login', 'annLogin']]
@@ -17,7 +17,7 @@ export function AnnouncementsPanel({ snap, lang, L }: { snap: { announcements: A
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const patch = (id: string, p: Partial<Ann>) => setList((o) => o.map((x) => (x.id === id ? { ...x, ...p } : x)))
-  const save = async () => { setBusy(true); setMsg(null); try { await admPost({ action: 'save_announcements', list }); setMsg({ ok: true, text: g(L, 'saved') }) } catch (e) { setMsg({ ok: false, text: (e as Error).message }) } finally { setBusy(false) } }
+  const save = async () => { setBusy(true); setMsg(null); try { await admPost({ action: 'save_announcements', list }); setMsg({ ok: true, text: g(L, 'saved') }) } catch (e) { setMsg({ ok: false, text: errLine(e, (e as Error).message) }) } finally { setBusy(false) } }
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -80,7 +80,7 @@ export function PromptPanel({ snap, lang, L }: { snap: { prompt: string }; lang:
   const [val, setVal] = useState(snap.prompt || '')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
-  const save = async (clear = false) => { setBusy(true); setMsg(null); try { await admPost({ action: 'save_prompt', prompt: clear ? '' : val }); if (clear) setVal(''); setMsg({ ok: true, text: g(L, 'saved') }) } catch (e) { setMsg({ ok: false, text: (e as Error).message }) } finally { setBusy(false) } }
+  const save = async (clear = false) => { setBusy(true); setMsg(null); try { await admPost({ action: 'save_prompt', prompt: clear ? '' : val }); if (clear) setVal(''); setMsg({ ok: true, text: g(L, 'saved') }) } catch (e) { setMsg({ ok: false, text: errLine(e, (e as Error).message) }) } finally { setBusy(false) } }
   return (
     <div className="space-y-3">
       <h3 className="text-sm font-bold text-accent2">{g(L, 'promptTitle')}</h3>
@@ -110,13 +110,13 @@ export function UsersPanel({ lang, L }: { lang: 'fa' | 'en'; L: Record<string, s
   const act = async (id: string, patch: object) => {
     setBusy(id); setMsg(null)
     try { await admPost({ action: 'user_set', id, patch }); await load(); setMsg({ ok: true, text: g(L, 'saved') }) }
-    catch (e) { setMsg({ ok: false, text: (e as Error).message === 'self' ? g(L, 'userSelf') : t('err_server_error') }) }
+    catch (e) { setMsg({ ok: false, text: errLine(e, (e as Error).message === 'self' ? g(L, 'userSelf') : t('err_server_error')) }) }
     finally { setBusy('') }
   }
   const delUser = async (id: string) => {
     setBusy(id); setMsg(null)
     try { await admPost({ action: 'user_delete', id }); await load(); setMsg({ ok: true, text: g(L, 'saved') }) }
-    catch (e) { setMsg({ ok: false, text: (e as Error).message === 'self' ? g(L, 'userSelf') : t('err_server_error') }) }
+    catch (e) { setMsg({ ok: false, text: errLine(e, (e as Error).message === 'self' ? g(L, 'userSelf') : t('err_server_error')) }) }
     finally { setBusy('') }
   }
   const list = (users || []).filter((u) => (u.username + u.display_name).toLowerCase().includes(q.toLowerCase()))
@@ -172,7 +172,7 @@ export function SettingsPanel({ snap, lang, L }: { snap: { site: SiteCfg; provid
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const p = (x: Partial<SiteCfg>) => setSite((o) => ({ ...o, ...x }))
-  const save = async () => { setBusy(true); setMsg(null); try { await admPost({ action: 'save_site', site }); setMsg({ ok: true, text: g(L, 'saved') }) } catch (e) { setMsg({ ok: false, text: (e as Error).message }) } finally { setBusy(false) } }
+  const save = async () => { setBusy(true); setMsg(null); try { await admPost({ action: 'save_site', site }); setMsg({ ok: true, text: g(L, 'saved') }) } catch (e) { setMsg({ ok: false, text: errLine(e, (e as Error).message) }) } finally { setBusy(false) } }
   const REMOVABLE = ['AI_API_KEY', 'AI_BASE_URL', 'AI_PROVIDER_NAME', 'AI_MODELS', 'AI_IMAGE_MODEL', 'AI_IMAGE_BASE_URL', 'AI_IMAGE_API_KEY', 'AI_IMAGE_CHAT_MODEL', 'TAVILY_API_KEY', 'AI_MAX_TOKENS', 'AI_CONTEXT_CHARS', 'AI_WORKSPACE_CHARS', 'ACCESS_CODE']
   return (
     <div className="space-y-5">

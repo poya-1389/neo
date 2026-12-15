@@ -1,6 +1,7 @@
 // Shared server helpers (used by api/agent.js, api/models.js, api/admin.js …)
 import { db, dbConfigured } from './db.js'
 import { getSetting, hasAi, defaultProvider, accessCode } from './config.js'
+import { chatBase } from './discover.js'
 import { currentUser } from './auth.js'
 
 const ROLES = new Set(['user', 'assistant'])
@@ -79,7 +80,7 @@ export function context(b) {
   return `Current date and time: ${now} (timezone ${tz}).${name ? ` The user's name is ${name}.` : ''} You are running inside the Neo Ai app.`
 }
 
-export const provider = (cfg, body, signal) => fetch(`${cfg.baseUrl}/chat/completions`, {
+export const provider = (cfg, body, signal) => fetch(`${chatBase(cfg.baseUrl, cfg.kind)}/chat/completions`, {
   method: 'POST', headers: { Authorization: `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal
 })
 

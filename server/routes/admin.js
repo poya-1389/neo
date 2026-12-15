@@ -1,4 +1,5 @@
 import { db, dbConfigured, dbCount, eq } from '../db.js'
+import { discoverModels, normalizeBase } from '../discover.js'
 import { verifyPassword } from '../auth.js'
 import { adminOk, adminToken, adminPasswordSet, dropCache, getSetting, setSetting } from '../config.js'
 
@@ -18,7 +19,7 @@ function cleanProviders(list, prev) {
   const out = []
   for (const p of list.slice(0, 30)) {
     const id = str(p?.id, 60) || `p${out.length + 1}`
-    const baseUrl = str(p?.baseUrl, 300).trim().replace(/\/+$/, '')
+    const baseUrl = normalizeBase(str(p?.baseUrl, 300).trim())
     if (!/^https?:\/\/.+/.test(baseUrl)) return null
     let apiKey = str(p?.apiKey, 400).trim()
     if (!apiKey && old.has(id)) apiKey = str(old.get(id)?.apiKey, 400) // empty key = keep the stored one
@@ -101,7 +102,7 @@ export default async function handler(req, res) {
 
   // ---------- everything below needs a valid admin session ----------
   const tok = String(req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith('neo_admin='))
-  let actorId = ''
+  let actorId = null // password-login admins have no user uuid; null keeps app_settings.updated_by valid
   if (tok) {
     const raw = decodeURIComponent(tok.slice(10))
     const m = /^(\d{13})\.([\w-]+)(?:\.([\w-]{36}))?$/.exec(raw)
@@ -109,7 +110,7 @@ export default async function handler(req, res) {
       const { createHmac, timingSafeEqual } = await import('node:crypto')
       const secret = createHmac('sha256', process.env.ADMIN_PASSWORD || process.env.SUPABASE_SERVICE_ROLE_KEY || 'neo-admin-fallback').digest('hex')
       const want = createHmac('sha256', secret).update(`admin|${m[1]}|${m[3] || ''}`).digest('base64url')
-      try { if (Number(m[1]) > Date.now() && timingSafeEqual(Buffer.from(m[2]), Buffer.from(want))) actorId = m[3] || '' } catch { /* bad token */ }
+      try { if (Number(m[1]) > Date.now() && timingSafeEqual(Buffer.from(m[2]), Buffer.from(want))) actorId = m[3] || null } catch { /* bad token */ }
     }
   }
   if (!actorId && !adminOk(req)) return bad(res, 401, 'unauthorized')
@@ -124,13 +125,8 @@ export default async function handler(req, res) {
         const ps = await getProviders()
         const out = []
         await Promise.all(ps.filter((p) => p.enabled).map(async (p) => {
-          try {
-            const r = await fetch(`${p.baseUrl}/models`, { headers: { Authorization: `Bearer ${p.apiKey}` }, signal: AbortSignal.timeout(15000) })
-            if (!r.ok) { out.push({ providerId: p.id, name: p.name, ok: false, models: [] }); return }
-            const j = await r.json()
-            const list = (Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : []).filter((m) => typeof m?.id === 'string').map((m) => m.id)
-            out.push({ providerId: p.id, name: p.name, ok: true, models: list.slice(0, 500) })
-          } catch { out.push({ providerId: p.id, name: p.name, ok: false, models: [] }) }
+          const r = await discoverModels(p.baseUrl, p.apiKey)
+          out.push({ providerId: p.id, name: p.name, ok: r.ok, kind: r.kind, models: r.models.map((m) => m.id).slice(0, 500) })
         }))
         return res.status(200).json({ discover: out })
       }
@@ -264,18 +260,19 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: true })
       }
       case 'test_provider': {
-        const baseUrl = str(b.baseUrl, 300).trim().replace(/\/+$/, '')
-        const apiKey = str(b.apiKey, 400).trim()
-        if (!/^https?:\/\/.+/.test(baseUrl) || !apiKey) return bad(res, 400, 'invalid')
-        try {
-          const r = await fetch(`${baseUrl}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15000) })
-          if (!r.ok) { const t = await r.text(); return res.status(200).json({ ok: false, status: r.status, detail: t.slice(0, 200) }) }
-          const j = await r.json()
-          const list = (Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : []).filter((m) => typeof m?.id === 'string').map((m) => m.id)
-          return res.status(200).json({ ok: true, count: list.length, sample: list.slice(0, 12) })
-        } catch (e) { return res.status(200).json({ ok: false, status: 0, detail: String(e?.message || 'network error').slice(0, 200) }) }
+        const raw = normalizeBase(str(b.baseUrl, 300).trim())
+        let apiKey = str(b.apiKey, 400).trim()
+        if (!apiKey || apiKey === 'keep') { // empty key field = test with the stored key of this provider
+          const saved = (await getSetting('providers', [])) || []
+          const found = saved.find((p) => p?.id === str(b.id, 60) || normalizeBase(String(p?.baseUrl || '')) === raw)
+          apiKey = str(found?.apiKey, 400)
+        }
+        if (!/^https?:\/\/.+/.test(raw) || !apiKey) return bad(res, 400, 'invalid')
+        const r = await discoverModels(raw, apiKey)
+        const hint = r.kind === 'gemini' && !r.ok ? ' For Google, the base URL is https://generativelanguage.googleapis.com/v1beta and the key comes from Google AI Studio.' : ''
+        return res.status(200).json({ ok: r.ok, status: r.status, kind: r.kind, baseUrl: r.baseUrl, count: r.models.length, sample: r.models.slice(0, 12).map((m) => m.id), detail: (r.detail || '') + hint })
       }
       default: return bad(res, 400, 'bad_action')
     }
-  } catch (e) { console.error('admin error', e?.message); return bad(res, 500, 'server_error') }
+  } catch (e) { console.error('admin error', e?.message); return res.status(500).json({ error: 'server_error', detail: String(e?.message || 'network/db error').slice(0, 200) }) }
 }

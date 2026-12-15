@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { Check, ChevronDown, Copy, Pencil, Plug, Plus, Search, Trash2, X } from 'lucide-react'
 import { useApp } from '../../store'
-import { Area, Btn, Field, Input, Toggle, admGet, admPost, num, type MEntry, type Provider } from './ui'
+import { Area, Btn, Field, Input, Toggle, admGet, admPost, errLine, num, type MEntry, type Provider } from './ui'
 
 const g = (L: Record<string, string>, k: string, n?: Record<string, string | number>) => { let v = L[k] || k; if (n) for (const [a, b] of Object.entries(n)) v = v.replace(`{${a}}`, String(b)); return v }
 
@@ -24,21 +24,21 @@ export function ModelsPanel({ snap, reload, lang, L }: { snap: { providers: Prov
   const saveP = async () => {
     setBusy('p'); setMsg(null)
     try { await admPost({ action: 'save_providers', providers: providers.map((p) => ({ id: p.id, name: p.name, baseUrl: p.baseUrl, apiKey: p.apiKey || '', enabled: p.enabled })) }); setDirty({ p: false, m: dirty.m }); setMsg({ ok: true, text: g(L, 'saved') }); reload() }
-    catch (e) { setMsg({ ok: false, text: (e as Error).message === 'invalid' ? g(L, 'provFail') : t('err_server_error') }) }
+    catch (e) { setMsg({ ok: false, text: errLine(e, (e as Error).message === 'invalid' ? g(L, 'provFail') : t('err_server_error')) }) }
     finally { setBusy('') }
   }
   const saveM = async () => {
     setBusy('m'); setMsg(null)
     try { await admPost({ action: 'save_models', entries: entries.map((e, i) => ({ ...e, order: i })) }); setDirty({ p: dirty.p, m: false }); setMsg({ ok: true, text: g(L, 'saved') }); reload() }
-    catch (e) { setMsg({ ok: false, text: (e as Error).message === 'invalid' ? g(L, 'provFail') : t('err_server_error') }) }
+    catch (e) { setMsg({ ok: false, text: errLine(e, (e as Error).message === 'invalid' ? g(L, 'provFail') : t('err_server_error')) }) }
     finally { setBusy('') }
   }
-  const test = async (p: { baseUrl?: string; apiKey?: string }) => {
+  const test = async (p: { id?: string; baseUrl?: string; apiKey?: string }) => {
     setBusy('t'); setMsg(null)
     try {
-      const r = await admPost({ action: 'test_provider', baseUrl: p.baseUrl, apiKey: p.apiKey })
+      const r = await admPost({ action: 'test_provider', id: p.id, baseUrl: p.baseUrl, apiKey: p.apiKey })
       setMsg({ ok: !!r.ok, text: r.ok ? g(L, 'provOk', { n: num(r.count || 0) }) + (r.sample?.length ? ` · ${r.sample.slice(0, 4).join(', ')}` : '') : `${g(L, 'provFail')} (HTTP ${r.status}) ${r.detail || ''}` })
-    } catch (e) { setMsg({ ok: false, text: (e as Error).message }) }
+    } catch (e) { setMsg({ ok: false, text: errLine(e, (e as Error).message) }) }
     finally { setBusy('') }
   }
   const discoverNow = async () => {
@@ -78,14 +78,11 @@ export function ModelsPanel({ snap, reload, lang, L }: { snap: { providers: Prov
                 <Input value={p.name} placeholder={g(L, 'provName')} onChange={(e) => { setProviders((o) => o.map((x) => (x.id === p.id ? { ...x, name: e.target.value } : x))); setDirty({ p: true, m: dirty.m }) }} className="!w-36 sm:!w-44" />
                 <Input value={p.baseUrl} dir="ltr" placeholder="https://api.openai.com/v1" onChange={(e) => { setProviders((o) => o.map((x) => (x.id === p.id ? { ...x, baseUrl: e.target.value } : x))); setDirty({ p: true, m: dirty.m }) }} className="min-w-0 flex-1 font-mono !text-xs" />
                 <Input value={p.apiKey ?? ''} dir="ltr" type="password" placeholder={p.keyHint || g(L, 'provKey')} onChange={(e) => { setProviders((o) => o.map((x) => (x.id === p.id ? { ...x, apiKey: e.target.value } : x))); setDirty({ p: true, m: dirty.m }) }} className="!w-44 font-mono !text-xs" />
-                <Btn disabled={busy === 't'} onClick={() => test({ baseUrl: p.baseUrl, apiKey: p.apiKey || (p.keyHint ? 'keep' : '') })} title={g(L, 'provTest')}><Plug size={15} /></Btn>
+                <Btn disabled={busy === 't'} onClick={() => test({ id: p.id, baseUrl: p.baseUrl, apiKey: p.apiKey || (p.keyHint ? 'keep' : '') })} title={g(L, 'provTest')}><Plug size={15} /></Btn>
                 <Btn kind="danger" onClick={() => { setProviders((o) => o.filter((x) => x.id !== p.id)); setDirty({ p: true, m: dirty.m }) }}><Trash2 size={15} /></Btn>
               </div>
             </div>))}
           {providers.length === 0 && <div className="rounded-xl border border-dashed border-line p-4 text-center text-sm text-muted">{g(L, 'noProviders')}</div>}
-        </div>
-        <div className="mt-2 flex gap-2">
-          <Btn disabled={busy === 't'} onClick={() => test({})}>{busy === 't' ? '…' : g(L, 'provTest')}</Btn>
         </div>
       </section>
 

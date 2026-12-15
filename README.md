@@ -74,3 +74,15 @@ Push to GitHub → Import in Vercel (Framework: Vite) → add the variables abov
 - `/api/models` returns `{"models":[]}` → add models in the panel, or set `AI_MODELS` / add a provider whose `/models` works.
 - "web page instead of an API response" → the provider Base URL is wrong (must end in `/v1`).
 - Registration says something went wrong → schema not run, or wrong service_role key (check Vercel function logs).
+
+### Admin saves fail with "Something went wrong"
+Older builds sent an empty string into `app_settings.updated_by` (a uuid column) when the admin logged in
+with `ADMIN_PASSWORD` — PostgREST answered 400 (22P02) and every panel save returned 500.
+Fixed in this version: the actor is sent as `null`, `db()` errors now carry the real PostgREST message,
+and the panel shows the server detail after the generic text. No database change is needed.
+
+### Google Gemini as a provider
+The app detects Google hosts automatically and rewrites the URLs itself:
+- Base URL: `https://generativelanguage.googleapis.com/v1beta` (or `…/v1beta/openai`) — both work; the version path is even optional.
+- Key: a normal AI Studio key (`AIza…`). Model listing uses the native API with the `x-goog-api-key` header; chat goes through the OpenAI-compatible `/openai` layer with `Bearer`.
+- `HTTP 401 "Expected OAuth 2 access token…"` means the old build called the native endpoint with Bearer — update to this version and the test button will pass.
